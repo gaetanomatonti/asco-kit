@@ -1343,7 +1343,9 @@ def cmd_assets(args):
     reader = listing_client(app)
     dry = "" if args.apply else ", dry run: nothing changes without --apply"
     if args.action == "groups":
-        return output(args, assets.reference(reader, "placementProfileGroups").get("placementProfileGroups") or [])
+        found = assets.reference(reader, "placementProfileGroups").get("placementProfileGroups") or []
+        return output(args, found, [{"group": g.get("placementProfileGroupId"), "platform": g.get("platform"),
+                                     "display": g.get("displayClassId")} for g in found], ["group", "platform", "display"])
     if args.action == "upload":
         if not args.words:
             raise RuntimeError("usage: asco assets upload <app> <file>… [--category screenshots|creative] [--name …] [--apply]")
@@ -1373,7 +1375,7 @@ def cmd_assets(args):
     if args.action == "list":
         return output(args, library_assets, library_assets, ["id", "kind", "name", "file", "category", "state", "size",
                                                              "created"])
-    where = assets.surface(reader, app.id, args.page)
+    where = assets.surface(reader, app.id, args.page, live=args.action == "placements")
     if args.action == "placements":
         found = assets.placements(reader, where, split_list(args.locale))
         if not args.json:

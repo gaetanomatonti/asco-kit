@@ -1,6 +1,8 @@
 """asco/assets.py and `asco assets` without the network: an App Asset Library shaped like Apple's guides' examples
 (developer.apple.com, "Uploading and managing image assets" and "Placing assets on your App Store surfaces", read on
-2026-10-26): reserve-upload-commit, placements on version and custom product page localizations, ordering requests."""
+2026-10-26): reserve-upload-commit, placements on version and custom product page localizations, ordering requests.
+The reference data is cut from a real app's on 2026-10-26 (placementTypes, features and a 9:16 range spec as Apple gives
+them), as are placements' ACTIVE state on a live version."""
 import json
 import os
 import struct
@@ -17,6 +19,22 @@ SPEC = {"specId": "f56c777c", "shortName": "i1290x2796a0",
         "dimensions": {"minWidth": 1290, "maxWidth": 1290, "minHeight": 2796, "maxHeight": 2796},
         "compatiblePlacementTypes": ["APP_SCREENSHOT", "IMESSAGE_APP_SCREENSHOT"],
         "fileExtensions": [".jpg", ".jpeg", ".png"], "maxFileSize": 524288000}
+EVENT = {"specId": "d32a2525", "shortName": "i9x16w1080~2160a0", "aspectRatio": "9:16",
+         "dimensions": {"minWidth": 1080, "maxWidth": 2160, "minHeight": 1920, "maxHeight": 3840},
+         "compatiblePlacementTypes": ["EVENT_DETAILS_PAGE_ASSET"], "fileExtensions": [".jpg", ".jpeg", ".png"],
+         "maxFileSize": 524288000}
+TYPES = [{"placementTypeId": "EVENT_DETAILS_PAGE_ASSET", "acceptsAssetCategories": ["CREATIVE_ASSETS"],
+          "specMappings": [{"placementGroupId": "DEFAULT_PROFILE", "specs": ["d32a2525"]}]},
+         {"placementTypeId": "APP_SCREENSHOT", "acceptsAssetCategories": ["APP_SCREENSHOTS_AND_PREVIEWS"],
+          "specMappings": [{"placementGroupId": GROUP, "specs": ["f56c777c"]},
+                           {"placementGroupId": "IPAD_13_PROFILE", "specs": ["ipad"]}]},
+         {"placementTypeId": "IMESSAGE_APP_SCREENSHOT", "acceptsAssetCategories": ["APP_SCREENSHOTS_AND_PREVIEWS"],
+          "specMappings": [{"placementGroupId": "IMESSAGE_" + GROUP, "specs": ["f56c777c"]}]},
+         {"placementTypeId": "PRODUCT_PAGE_HEADER_ASSET", "acceptsAssetCategories": ["CREATIVE_ASSETS"], "specMappings": []}]
+FEATURES = [{"featureId": feature, "placementPolicies": [
+    {"placementType": "APP_SCREENSHOT", "groupLimits": [{"groupIds": [GROUP, "IPAD_13_PROFILE"], "maxCount": limit}]},
+    {"placementType": "PRODUCT_PAGE_HEADER_ASSET", "groupLimits": [{"groupIds": ["DEFAULT_PROFILE"], "maxCount": 1}]}]}
+    for feature, limit in (("APP_STORE_VERSIONS", 10), ("CUSTOM_PRODUCT_PAGES", 3))]
 
 
 def png(path, width, height):
@@ -45,6 +63,7 @@ class Library:
         self.placements = {"text-en-US": [self.placement("p1", "img-menu"), self.placement("p2", "img-toppings")],
                            "text-it": [self.placement("p3", "img-menu")], "page-en-US": []}
         self.created = 0
+        self.prepared = True  # whether the app has a version in Prepare for Submission
         self.opener = Opener(self.answer)
 
     def placement(self, id, asset, kind="image", placement_type="APP_SCREENSHOT"):
@@ -109,14 +128,16 @@ class Library:
             return Answer(200, {"data": self.images[path.rsplit("/", 1)[1]]})
         if path == "/v1/appAssetLibraryRefData":
             return Answer(200, {"data": [{"type": "appAssetLibraryRefData", "id": "ref", "attributes": {
-                "imageSpecs": [SPEC], "placementProfileGroups": [{"placementGroup": GROUP, "platform": "IOS"}]}}]})
+                "imageSpecs": [EVENT, SPEC], "placementTypes": TYPES, "features": FEATURES,
+                "placementProfileGroups": [{"placementProfileGroupId": GROUP, "platform": "APP_STORE",
+                                            "displayClassId": "IPHONE_69"}]}}]})
         if path == f"/v1/apps/{ACME}/appStoreVersions":
-            return Answer(200, {"data": [
-                {"type": "appStoreVersions", "id": "version-1", "attributes": {
-                    "versionString": "1.2.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}},
-                {"type": "appStoreVersions", "id": "version-0", "attributes": {
-                    "versionString": "1.1.0", "appStoreState": "READY_FOR_SALE"}}]})
-        if path == "/v1/appStoreVersions/version-1/appStoreVersionLocalizations":
+            versions = [{"type": "appStoreVersions", "id": "version-1", "attributes": {
+                         "versionString": "1.2.0", "appStoreState": "PREPARE_FOR_SUBMISSION"}},
+                        {"type": "appStoreVersions", "id": "version-0", "attributes": {
+                         "versionString": "1.1.0", "appStoreState": "READY_FOR_SALE"}}]
+            return Answer(200, {"data": versions if self.prepared else versions[1:]})
+        if path.startswith("/v1/appStoreVersions/") and path.endswith("/appStoreVersionLocalizations"):
             return Answer(200, {"data": [{"type": "appStoreVersionLocalizations", "id": f"text-{l}",
                                           "attributes": {"locale": l}} for l in ("en-US", "it")]})
         if path == f"/v1/apps/{ACME}/appCustomProductPages":
@@ -195,12 +216,23 @@ class Upload(Assets):
         png(right, 1290, 2796)
         png(wrong, 100, 100)
         plan = assets.check_upload(self.client(), [right, wrong], "APP_SCREENSHOTS_AND_PREVIEWS")
-        self.assertEqual(plan[0]["specs"], ["i1290x2796a0 (APP_SCREENSHOT, IMESSAGE_APP_SCREENSHOT)"])
+        self.assertEqual(plan[0]["specs"], [f"i1290x2796a0: APP_SCREENSHOT on {GROUP}; "
+                                            f"IMESSAGE_APP_SCREENSHOT on IMESSAGE_{GROUP}"])
         self.assertIsNone(plan[0]["problem"])
         self.assertIn("100x100", plan[1]["problem"])
         self.assertEqual(self.library.writes(), [])
         with self.assertRaises(RuntimeError):
             assets.check_upload(self.client(), [os.path.join(self.home, "notes.txt")], "CREATIVE_ASSETS")
+
+    def test_a_range_spec_wants_its_aspect_ratio_and_the_category_counts(self):
+        # 1320x2868 sits in the 9:16 event spec's range of sizes but isn't 9:16 (a real 6.9" shot, 2026-10-26).
+        shot, event = os.path.join(self.home, "shot.png"), os.path.join(self.home, "event.png")
+        png(shot, 1320, 2868)
+        png(event, 1080, 1920)
+        creative = assets.check_upload(self.client(), [shot, event], "CREATIVE_ASSETS")
+        self.assertIn("no CREATIVE_ASSETS specification", creative[0]["problem"])
+        self.assertEqual(creative[1]["specs"], ["i9x16w1080~2160a0: EVENT_DETAILS_PAGE_ASSET on DEFAULT_PROFILE"])
+        self.assertIsNotNone(assets.check_upload(self.client(), [event], "APP_SCREENSHOTS_AND_PREVIEWS")[0]["problem"])
 
     def test_reserve_upload_commit_and_wait_for_processing(self):
         path = os.path.join(self.home, "menu.png")
@@ -262,6 +294,34 @@ class Place(Assets):
                 assets.place(reader, self.client(asc.ASSETS), where, found, ids, **arguments)
         self.assertEqual(self.library.writes(), [])
 
+    def test_the_reference_data_refuses_before_app_store_connect_would(self):
+        reader, where, found = self.surface()
+        for ids, placement_type, group, expected in (
+                (["img-menu"], "APP_SCREENSHOT", "IPHONE_TYPO_PROFILE", "has no group"),
+                (["img-menu"], "EVENT_CARD_ASSET", GROUP, "takes no EVENT_CARD_ASSET"),
+                (["img-menu"], "APP_SCREENSHOT", "IPAD_13_PROFILE", "isn't a size IPAD_13_PROFILE takes"),
+                (["img-menu"], "PRODUCT_PAGE_HEADER_ASSET", "DEFAULT_PROFILE", "takes CREATIVE_ASSETS")):
+            with self.assertRaises(RuntimeError) as raised:
+                assets.place(reader, self.client(asc.ASSETS), where, found, ids, placement_type, group)
+            self.assertIn(expected, str(raised.exception))
+        self.assertEqual(self.library.writes(), [])
+
+    def test_a_full_group_takes_no_more_but_a_replacement(self):
+        reader, where, found = self.surface("Autumn")  # a custom product page: 3 per group here
+        self.library.placements["page-en-US"] = [self.library.placement(f"q{n}", "img-menu") for n in range(3)]
+        with self.assertRaises(RuntimeError) as raised:
+            assets.place(reader, self.client(asc.ASSETS), where, found, ["img-toppings"], "APP_SCREENSHOT", GROUP)
+        self.assertIn("en-US has 3", str(raised.exception))
+        assets.place(reader, self.client(asc.ASSETS), where, found, ["img-toppings"], replace="q1")
+        self.assertEqual([p["id"] for p in self.library.placements["page-en-US"]], ["q0", "new-1", "q2"])
+
+    def test_placements_read_the_live_version_when_none_is_prepared(self):
+        self.library.prepared = False
+        with self.assertRaises(RuntimeError):
+            assets.surface(self.client(), ACME)
+        where = assets.surface(self.client(), ACME, live=True)
+        self.assertEqual((where["label"], where["locales"]["it"]), ("version 1.1.0 (live)", "text-it"))
+
     def test_replace_puts_the_new_asset_in_the_old_ones_position(self):
         reader, where, found = self.surface()
         lines = assets.place(reader, self.client(asc.ASSETS), where, found, ["vid-1"], replace="p1")
@@ -321,7 +381,7 @@ class Command(Home):
         png(path, 1290, 2796)
         code, out, err = run("assets", "upload", "acme", path)
         self.assertEqual(code, 0, err)
-        self.assertIn("matches i1290x2796a0", out)
+        self.assertIn(f"matches i1290x2796a0: APP_SCREENSHOT on {GROUP}", out)
         code, out, err = run("assets", "place", "acme", "img-toppings", "--type", "APP_SCREENSHOT", "--group", GROUP,
                              "--locale", "it")
         self.assertEqual(code, 0, err)
