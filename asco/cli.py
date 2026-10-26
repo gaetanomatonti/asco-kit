@@ -9,7 +9,7 @@ import json
 import os
 import sys
 
-from . import (ads, analytics, apps, appstore, asc, check, config, crashes, hints, history, impact, keys, listing,
+from . import (ads, analytics, apps, appstore, asc, assets, check, config, crashes, hints, history, impact, keys, listing,
                locales, report, reviews, sales, schedule, suggest, testflight)
 
 
@@ -1336,6 +1336,68 @@ def cmd_listing(args):
     output(args, shown, rows, ["locale", "name", "subtitle", "keywords"])
 
 
+def cmd_assets(args):
+    """The App Asset Library (asco/assets.py): list, groups and placements read with the read key; upload, place and
+    order are dry runs, and write with the App Manager key (Touch ID) only with --apply."""
+    app = config.app(args.app)
+    reader = listing_client(app)
+    dry = "" if args.apply else ", dry run: nothing changes without --apply"
+    if args.action == "groups":
+        return output(args, assets.reference(reader, "placementProfileGroups").get("placementProfileGroups") or [])
+    if args.action == "upload":
+        if not args.words:
+            raise RuntimeError("usage: asco assets upload <app> <file>… [--category screenshots|creative] [--name …] [--apply]")
+        category = assets.CATEGORIES[args.category]
+        plan = assets.check_upload(reader, args.words, category)
+        print(f"Upload to {app.name}'s asset library as {category}{dry}")
+        for entry in plan:
+            shown = "x".join(map(str, entry["dimensions"])) + ", " if entry["dimensions"] else ""
+            print(f"  {entry['path']}: {entry['kind']}, {shown}{entry['size']:,} bytes"
+                  + (f"\n    matches {'; '.join(entry['specs'])}" if entry["specs"] else ""))
+            if entry["problem"]:
+                print(f"    problem: {entry['problem']}")
+        if any(entry["problem"] for entry in plan):
+            raise RuntimeError("a file matches no specification: resize it to one of `asco assets groups`' devices first")
+        if not args.apply:
+            return
+        writer = listing_client(app, allow=asc.ASSETS)
+        library_id = assets.library(reader, app.id)
+        for path in args.words:
+            name = args.name if len(args.words) == 1 else None
+            found = assets.upload(writer, library_id, path, category, name, wait=args.wait)
+            print(f"  {path}: {found['id']} {found['state']}" + (f" {found['size']}" if found["size"] else "")
+                  + (f" ({found['details']})" if found["details"] else ""))
+        print("Uploaded. Place them with `asco assets place`.")
+        return
+    library_assets = assets.assets(reader, assets.library(reader, app.id))
+    if args.action == "list":
+        return output(args, library_assets, library_assets, ["id", "kind", "name", "file", "category", "state", "size",
+                                                             "created"])
+    where = assets.surface(reader, app.id, args.page)
+    if args.action == "placements":
+        found = assets.placements(reader, where, split_list(args.locale))
+        if not args.json:
+            print(where["label"])
+        return output(args, {"surface": where["label"], "placements": found}, found,
+                      ["locale", "type", "group", "position", "name", "state", "id"])
+    if not args.words:
+        raise RuntimeError(f"usage: asco assets {args.action} <app> <ids>… — see asco assets --help")
+    writer = listing_client(app, allow=asc.ASSETS) if args.apply else None
+    if args.action == "place":
+        lines = assets.place(reader, writer, where, library_assets, args.words, args.type, args.group,
+                             split_list(args.locale), args.replace)
+    else:  # order
+        locales = split_list(args.locale)
+        if len(locales) != 1:
+            raise RuntimeError("order needs one --locale: a group's order is per localization")
+        lines = assets.order(reader, writer, where, locales[0], args.words)
+    print(f"{args.action.capitalize()}{dry}")
+    for line in lines:
+        print(f"  {line}")
+    if args.apply:
+        print(f"Done. It goes to App Review with {where['label']}, submitted in App Store Connect.")
+
+
 def cmd_check(args):
     result = check.check(name=args.name, subtitle=args.subtitle, keywords=args.keywords)
     if args.json:
@@ -1662,6 +1724,25 @@ def parser():
     group.add_argument("--live", dest="which", action="store_const", const="live")
     group.add_argument("--prepared", dest="which", action="store_const", const="prepared")
     sub.set_defaults(which="newest")
+
+    sub = command("assets", cmd_assets,
+                  "The App Asset Library: list <app>, groups <app>, placements <app>; upload <app> <files>, place <app> "
+                  "<asset ids>, order <app> <placement ids> are dry runs, --apply writes with the App Manager key")
+    sub.add_argument("action", choices=("list", "groups", "placements", "upload", "place", "order"))
+    sub.add_argument("app")
+    sub.add_argument("words", nargs="*", metavar="file | id", help="upload: files; place: asset ids; order: placement ids")
+    sub.add_argument("--category", choices=sorted(assets.CATEGORIES), default="screenshots",
+                     help="upload: screenshots (screenshots and app previews, the default) or creative (header, "
+                          "in-app event and search assets)")
+    sub.add_argument("--name", help="upload: the asset's name in App Store Connect (one file)")
+    sub.add_argument("--wait", type=int, default=180, help="upload: seconds to wait for processing (default 180)")
+    sub.add_argument("--page", help="placements, place, order: a custom product page (its name) instead of the "
+                                    "version being prepared")
+    sub.add_argument("--locale", help="placements, place: locales, comma-separated (default: all); order: one")
+    sub.add_argument("--type", help="place: the placement type, e.g. APP_SCREENSHOT, APP_PREVIEW, PRODUCT_PAGE_HEADER_ASSET")
+    sub.add_argument("--group", help="place: the placement group, e.g. IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE (asco assets groups)")
+    sub.add_argument("--replace", metavar="PLACEMENT", help="place: put the one asset in this placement's position")
+    sub.add_argument("--apply", action="store_true", help="upload, place, order: write App Store Connect (Touch ID)")
 
     sub = command("check", cmd_check, "Check name, subtitle and keywords against the App Store's rules")
     sub.add_argument("--name")

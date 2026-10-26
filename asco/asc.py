@@ -1,7 +1,8 @@
 """App Store Connect: an app's listing texts per locale, live and being prepared.
 
 The client sends only GETs: App Store Connect has no read-only role for keys, so the limit is here. With
-`allow`, also exactly the writes listed (LISTING, REVIEW_RESPONSES, BETA_NOTES, BETA_GROUPS, ANALYTICS_REQUESTS):
+`allow`, also exactly the writes listed (LISTING, REVIEW_RESPONSES, BETA_NOTES, BETA_GROUPS, ANALYTICS_REQUESTS,
+ASSETS):
 never versions, prices, users or anything else the key's role could change.
 """
 import time
@@ -43,6 +44,12 @@ ANALYTICS_REQUESTS = (("POST", "v1/analyticsReportRequests"),)
 BETA_NOTES = (("POST", "v1/betaBuildLocalizations"), ("PATCH", "v1/betaBuildLocalizations/{id}"))
 # A TestFlight build for groups of testers, and for Beta App Review when a group is external (testflight.send).
 BETA_GROUPS = (("POST", "v1/builds/{id}/relationships/betaGroups"), ("POST", "v1/betaAppReviewSubmissions"))
+# The Asset Library (asco/assets.py): upload an image or video, place it on a localization, order a group. Never
+# deletes an asset; deletes a placement only to replace its asset. The bytes go to Apple's blob store, outside this client.
+ASSETS = (("POST", "v1/appAssetLibraryImages"), ("PATCH", "v1/appAssetLibraryImages/{id}"),
+          ("POST", "v1/appAssetLibraryVideos"), ("PATCH", "v1/appAssetLibraryVideos/{id}"),
+          ("POST", "v1/appAssetLibraryPlacements"), ("DELETE", "v1/appAssetLibraryPlacements/{id}"),
+          ("POST", "v1/appAssetLibraryPlacementOrderingRequests"))
 
 
 def allowed(allow, method, relative):

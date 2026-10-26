@@ -28,13 +28,12 @@ class Response:
         return None
 
 
-def call(opener, method, url, params=None, headers=None, json_body=None, form=None, timeout=60, raw=False):
+def call(opener, method, url, params=None, headers=None, json_body=None, form=None, timeout=60, raw=False, data=None):
     """A Response whose body is the parsed JSON, or with `raw` the bytes of a 200 (a gzipped report) and the
-    parsed JSON of anything else (an error)."""
+    parsed JSON of anything else (an error). `data`: bytes sent as they are (an asset's part)."""
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     headers = dict(headers or {})
-    data = None
     if json_body is not None:
         data = json.dumps(json_body).encode()
         headers["Content-Type"] = "application/json"
