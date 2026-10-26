@@ -33,6 +33,8 @@ CATEGORY = "APP_STORE_ENGAGEMENT"
 ACQUISITION = {"downloads": ("COMMERCE", "App Downloads Standard"),
                "downloads_detailed": ("COMMERCE", "App Downloads Detailed"),
                "engagement_detailed": (CATEGORY, REPORT + " Detailed")}
+# App Store crashes per day, version, device and system (asco/crashes.py has the logs).
+CRASHES = ("APP_USAGE", "App Crashes")
 # The columns kept, from the standard report.
 FIELDS = ("Date", "App Apple Identifier", "Event", "Page Type", "Source Type", "Engagement Type", "Device",
           "Territory", "Counts", "Unique Counts")
@@ -71,16 +73,18 @@ def items(client, path, params):
 
 
 def reports(client, request_id):
-    """(the standard Discovery and Engagement report's id or None, {name: id} of the ACQUISITION reports) Apple has
-    made for the request so far: each category listed once."""
+    """(the standard Discovery and Engagement report's id or None, {name: id} of the ACQUISITION reports and
+    "crashes") Apple has made for the request so far: each category listed once."""
     engagement, found = None, {}
-    for category in sorted({CATEGORY} | {category for category, _ in ACQUISITION.values()}):
+    for category in sorted({CATEGORY, CRASHES[0]} | {category for category, _ in ACQUISITION.values()}):
         for item in items(client, f"v1/analyticsReportRequests/{request_id}/reports",
                           {"filter[category]": category, "limit": 200}):
             name = item["attributes"].get("name") or ""
             if category == CATEGORY and name.startswith(REPORT) and "Detailed" not in name:
                 engagement = item["id"]
             found.update({key: item["id"] for key, (_, title) in ACQUISITION.items() if name == title})
+            if (category, name) == CRASHES:
+                found["crashes"] = item["id"]
     return engagement, found
 
 
@@ -151,3 +155,11 @@ def acquisition_rows(app_id, raw_rows):
                     "device": row.get("Device") or "", "territory": row.get("Territory") or "",
                     "counts": number(row.get("Counts"))})
     return out
+
+
+def crash_rows(app_id, raw_rows):
+    """The app's rows of the App Crashes report: per day, version, device and system, crashes and devices."""
+    return [{"day": row.get("Date"), "version": row.get("App Version") or "", "device": row.get("Device") or "",
+             "system": row.get("Platform Version") or "", "crashes": number(row.get("Crashes")),
+             "devices": number(row.get("Unique Devices"))}
+            for row in raw_rows if str(row.get("App Apple Identifier")) == str(app_id)]

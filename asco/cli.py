@@ -9,8 +9,8 @@ import json
 import os
 import sys
 
-from . import (ads, analytics, apps, appstore, asc, check, config, hints, history, impact, keys, listing, locales,
-               report, reviews, sales, schedule, suggest, testflight)
+from . import (ads, analytics, apps, appstore, asc, check, config, crashes, hints, history, impact, keys, listing,
+               locales, report, reviews, sales, schedule, suggest, testflight)
 
 
 def split_list(text, upper=False):
@@ -499,6 +499,55 @@ def cmd_reviews(args):
         print("\n" + "\n".join(read["errors"]))
 
 
+def cmd_crashes(args):
+    """What breaks on people's devices (asco/crashes.py): TestFlight feedback and diagnostics from App Store
+    Connect, App Store crashes from Xcode's Organizer, and App Store crash counts per version from the history."""
+    app = config.app(args.app)
+    key = config.key(app, "developer", "sales_and_reports")  # any key that reads
+    client = asc.Connect(key) if key else None
+    if client:
+        bundle = client.get(f"v1/apps/{app.id}", {"fields[apps]": "bundleId"})["data"]["attributes"].get("bundleId")
+    else:
+        bundle = next((r.get("bundleId") for r in appstore.Store().lookup([app.id], app.countries[0])), None)
+    result = crashes.report(client, app.id, bundle, args.days, root=args.organizer)
+    result["app"] = app.name
+    result["app_store_counts"] = history.crash_counts(history.connect(), app.id, args.days)
+    if not client:
+        result["note"] = "No App Store Connect key: TestFlight feedback and diagnostics aren't read."
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    print(f"# {app.name}: the last {args.days} days" + (f"; latest build {result['latest_build']}, on the App Store "
+          f"{result['app_store_build'] or '–'}" if client else ""))
+    store = result["organizer"]
+    print("\nCrashes (TestFlight feedback, and the App Store and TestFlight logs Xcode's Organizer downloaded)")
+    table([{**c, "builds": ", ".join(c["builds"]), "signature": c["signature"][:90]} for c in result["crashes"]],
+          ["key", "count", "channel", "builds", "signature"])
+    if not store["found"]:
+        print("(no App Store crashes on this Mac: open Xcode → Window → Organizer → Crashes and pick the app)")
+    elif store["stale"]:
+        print(f"(the Organizer last downloaded crashes {store['age_days']} days ago: open Xcode → Window → Organizer → "
+              "Crashes on the app to refresh)")
+    if client:
+        print("\nDiagnostics (hangs, launches, disk writes) on the latest builds")
+        table([{**d, "builds": ", ".join(d["builds"]), "signature": d["signature"][:90]} for d in result["diagnostics"]],
+              ["key", "kind", "weight", "builds", "signature"])
+    if store["points"]:
+        print("\nThe Organizer's counts per crash point (every crash, not only the logs it downloaded)")
+        table([{**p, "keys": ", ".join(p["keys"]), "versions": ", ".join(p["versions"]), "name": p["organizer_name"][:60]}
+               for p in store["points"]],
+              ["keys", "platform", "crashes_14d", "crashes_365d", "devices_365d", "versions", "name"])
+    totals = {}
+    for row in result["app_store_counts"]:
+        entry = totals.setdefault(row["version"], {"version": row["version"], "crashes": 0, "days": 0})
+        entry["crashes"] += row["crashes"]
+        entry["days"] += 1
+    print("\nApp Store crashes per version (Analytics)")
+    table(list(totals.values()), ["version", "crashes", "days"])
+    if result.get("note"):
+        print(f"\n{result['note']}")
+
+
 def cmd_reply(args):
     """Answer one of the app's reviews: a dry run, then --apply with the App Manager key (Touch ID)."""
     app = config.app(args.app)
@@ -948,7 +997,11 @@ def record_analytics(database, app):
             summary["waiting"].append(access)  # Apple makes the first report 1–2 days after the request
             continue
         read(engagement, analytics.rows_for, lambda instance, rows: history.save_instance(database, app.id, instance, access, rows))
-        # Downloads and the detailed reports (where people came from), each once per instance.
+        # App Store crashes per version; downloads and the detailed reports (where people came from). Each once per
+        # instance.
+        if "crashes" in others:
+            read(others.pop("crashes"), analytics.crash_rows,
+                 lambda instance, rows: history.save_crash_counts(database, app.id, instance, access, rows))
         for name, report_id in others.items():
             read(report_id, analytics.acquisition_rows,
                  lambda instance, rows, name=name: history.save_acquisition(database, app.id, instance, access, name, rows))
@@ -1516,6 +1569,13 @@ def parser():
     sub.add_argument("--offline", action="store_true", help="only what the history has")
 
     sub.add_argument("--unanswered", action="store_true", help="only the app's own reviews without an answer, with ids")
+
+    sub = command("crashes", cmd_crashes,
+                  "What breaks on people's devices: TestFlight feedback crashes, hangs and slow launches, App Store crashes "
+                  "(Xcode's Organizer) and their counts per version, grouped by signature")
+    sub.add_argument("app")
+    sub.add_argument("--days", type=int, default=14, help="TestFlight feedback and counts from the last N days (default 14)")
+    sub.add_argument("--organizer", metavar="FOLDER", help=f"where Xcode keeps Organizer data (default {crashes.ORGANIZER})")
 
     sub = command("reply", cmd_reply, "Answer one of the app's reviews (dry run; --apply sends it with the App Manager key)")
     sub.add_argument("app")

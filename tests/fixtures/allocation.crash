@@ -1,0 +1,60 @@
+Distributor ID:      com.apple.TestFlight
+Hardware Model:      iPhone18,2
+Process:             Acme [37172]
+Identifier:          com.example.acme
+Version:             0.3.0 (303)
+AppStoreTools:       27A9275
+Beta:                YES
+Code Type:           ARM-64 (Native)
+Role:                Foreground
+
+Exception Type:  EXC_CRASH (SIGABRT)
+Exception Codes: 0x0000000000000000, 0x0000000000000000
+Termination Reason: SIGNAL 6 Abort trap: 6
+Triggered by Thread:  2
+
+Thread 2 Crashed:
+0   libsystem_kernel.dylib        	0x0000000240a261fc __pthread_kill + 8
+1   libsystem_pthread.dylib       	0x000000018906545c pthread_kill + 268 (:-1)
+2   libsystem_c.dylib             	0x0000000190a9c944 abort + 148 (:-1)
+3   libswiftCore.dylib            	0x000000018a95f438 swift::fatalErrorv(unsigned int, char const*, char*) + 68 (:-1)
+4   libswiftCore.dylib            	0x000000018a95f4a4 swift::fatalError(unsigned int, char const*, ...) + 32 (:-1)
+5   libswiftCore.dylib            	0x000000018a955cd4 swift::swift_abortAllocationFailure(unsigned long, unsigned long) + 36 (:-1)
+6   libswiftCore.dylib            	0x000000018a7cebf0 swift::swift_slowAllocTyped(unsigned long, unsigned long, unsigned long long) + 140 (:-1)
+7   libswiftCore.dylib            	0x000000018a7cdab0 __swift_allocObject_ + 80 (:-1)
+8   libswiftCore.dylib            	0x000000018a7cdab0 swift_allocObject + 136 (:-1)
+9   libswiftCore.dylib            	0x000000018a81a21c _ContiguousArrayBuffer.init(_uninitializedCount:minimumCapacity:) + 160 (:-1)
+10  Acme                     	0x0000000104d5e3b4 specialized Array.init(_uninitializedCount:) + 12 (/<compiler-generated>:0)
+11  Acme                     	0x0000000104d5e3b4 specialized static Array._allocateUninitialized(_:) + 12 (/<compiler-generated>:0)
+12  Acme                     	0x0000000104d5e3b4 specialized Array.init(repeating:count:) + 12 (/<compiler-generated>:0)
+13  Acme                     	0x0000000104d5e3b4 specialized static ThumbnailRenderer.render(_:size:cached:scale:wantsAlpha:quality:) + 252 (ThumbnailRenderer.swift:31)
+14  Acme                     	0x0000000104d6e06c static ThumbnailRenderer.render(_:size:cached:scale:wantsAlpha:quality:) + 56 (/<compiler-generated>:0)
+15  Acme                     	0x0000000104d6e06c MediaPipeline.resizeNow(_:_:) + 764 (MediaPipeline.swift:162)
+16  Acme                     	0x0000000104d70de8 partial apply for closure #1 in MediaPipeline.resize(_:_:) + 40
+17  Acme                     	0x0000000104cc4be8 static Timings.measure<A>(_:_:) + 872 (Timings.swift:16)
+18  Acme                     	0x0000000104d70bb4 MediaPipeline.resize(_:_:) + 48 (MediaPipeline.swift:147)
+19  Acme                     	0x0000000104d70bb4 closure #1 in closure #1 in closure #1 in MediaPipeline.render(_:priority:) + 48 (MediaPipeline.swift:126)
+20  Acme                     	0x0000000104d70bb4 partial apply for closure #1 in closure #1 in closure #1 in MediaPipeline.render(_:priority:) + 72 (/<compiler-generated>:0)
+21  Acme                     	0x0000000104d70ca4 specialized closure #1 in closure #1 in WorkQueue.run<A>(_:name:_:) + 8 (WorkQueue.swift:36)
+22  Acme                     	0x0000000104d70ca4 partial apply for specialized closure #1 in closure #1 in WorkQueue.run<A>(_:name:_:) + 104 (/<compiler-generated>:0)
+23  Acme                     	0x0000000104d71770 closure #1 in WorkQueue.add(_:name:_:) + 132 (WorkQueue.swift:51)
+24  Acme                     	0x0000000104af2d68 <deduplicated_symbol> + 36
+25  Foundation                    	0x000000018963d588 <deduplicated_symbol> + 24
+26  Foundation                    	0x000000018967bac8 -[NSBlockOperation main] + 88 (:-1)
+27  Foundation                    	0x000000018967c128 __NSOPERATION_IS_INVOKING_MAIN__ + 16 (:-1)
+28  Foundation                    	0x000000018967be60 oq_execute_op + 184 (:-1)
+29  Foundation                    	0x000000018967be60 iop_start + 460 (:-1)
+30  Foundation                    	0x000000018967be60 -[NSOperation start] + 640 (:-1)
+31  Foundation                    	0x000000018967b8c8 __NSOPERATIONQUEUE_IS_STARTING_AN_OPERATION__ + 16 (:-1)
+32  Foundation                    	0x000000018967b974 __NSOQSchedule_f + 164 (:-1)
+33  libdispatch.dylib             	0x00000001b7613ccc _dispatch_call_block_and_release + 32 (:-1)
+34  libdispatch.dylib             	0x00000001b762dfb4 _dispatch_client_callout + 16 (:-1)
+35  libdispatch.dylib             	0x00000001b7618700 _dispatch_continuation_invoke_inline + 204 (:-1)
+36  libdispatch.dylib             	0x00000001b7618700 _dispatch_continuation_pop_inline + 272 (:-1)
+37  libdispatch.dylib             	0x00000001b7618700 _dispatch_continuation_pop + 316 (:-1)
+38  libdispatch.dylib             	0x00000001b7617dbc _dispatch_async_redirect_invoke + 408 (:-1)
+39  libdispatch.dylib             	0x00000001b76269f8 _dispatch_continuation_pop_inline + 100 (:-1)
+40  libdispatch.dylib             	0x00000001b76269f8 _dispatch_root_queue_drain + 640 (:-1)
+41  libdispatch.dylib             	0x00000001b76270e4 _dispatch_worker_thread2 + 196 (:-1)
+42  libsystem_pthread.dylib       	0x000000018905f1fc _pthread_wqthread + 232 (:-1)
+43  libsystem_pthread.dylib       	0x000000018905e910 start_wqthread + 8

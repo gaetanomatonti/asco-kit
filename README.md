@@ -1,9 +1,26 @@
 # asco-kit
 
 **App Store Connect & Optimization** for any iOS app, from the command line: keyword rankings per
-country, Apple Ads search term popularity, competitors, and the listing texts on App Store Connect. (Versions,
-sales and search are read for iOS: a macOS-only app isn't covered.)
-A Claude Code skill (`skill/asco`) teaches agents to use it.
+country, Apple Ads search term popularity, competitors, the listing texts on App Store Connect, reviews, sales and
+App Store analytics, TestFlight builds and what crashes on people's devices. (Versions, sales and search are read
+for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) teaches agents to use it.
+
+## What it does
+
+| Area | Commands |
+|---|---|
+| **Search ranks** | `rank`, `search`, `track` (every day, with `schedule`), `history`: where an app and its competitors rank for each term, per country |
+| **Search demand** | `popularity` (Apple Ads' 1–100 per term), `demand` (an estimate from the App Store's autocomplete for terms Apple doesn't list), `backfill` (a year of popularity) |
+| **Keywords** | `keywords add\|remove\|list`, `keywords suggest` (candidates scored by demand over difficulty, and a keywords field built from them), `check`, `locales` (which languages each country searches) |
+| **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too |
+| **The listing** | `listing` (live or being prepared, per locale), `listing read\|check\|apply` (write an approved proposal, Touch ID) |
+| **What changed** | `report` (the week against the one before: funnel, sources, countries, search, ratings, and actions), `impact` (a listing change's effect on ranks) |
+| **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |
+| **Sales and analytics** | `sales` (pre-orders and downloads), `analytics` (impressions, page views, Get taps, downloads by source, referrer and campaign), `reports` (switch Analytics reports on) |
+| **TestFlight** | `testflight builds\|show\|groups`, `testflight notes` (What to Test) and `send` (to groups, Beta App Review), Touch ID |
+| **Crashes** | `crashes`: TestFlight feedback crashes with their logs, hangs and slow launches, App Store crashes from Xcode's Organizer, and App Store crash counts per version, grouped by signature |
+| **Dashboards** | `export --rows` feeds a Claude dashboard over the whole history (`dashboards/`) |
+| **Setup** | `doctor`, `app add\|list\|remove`, `setup-asc`, `setup-ads-key`, `setup-ads` |
 
 macOS, Python 3.11+ (standard library only), Xcode's Swift for the signer. It reads, except what a person
 approves, always with `--apply` and a key that asks for Touch ID on every use: a listing's texts per locale
@@ -158,6 +175,26 @@ they would do; `--apply` does it with the App Manager key, through a client that
 An internal group with access to every build already gets it. The first time a build goes to an external group,
 `send` submits it for Beta App Review, which wants What to Test first: external testers get it once Apple approves.
 
+## Crashes
+
+    asco crashes myapp [--days 14] [--json]
+
+What breaks on people's devices, grouped by a signature that stays the same across builds and line numbers (the
+same crash read in two places has the same key):
+
+- **Crashes**, in one list whatever they're read from, each with its channels (App Store, TestFlight):
+  - the crashes testers send with TestFlight feedback, with their logs and comments (never their addresses);
+  - the App Store and TestFlight crash logs Xcode's Organizer downloaded to the Mac: App Store Connect's API has no
+    crash logs from the App Store. Open Xcode → Window → Organizer → Crashes on the app to refresh them: the command
+    says when they're older than a few days. When Apple couldn't symbolicate an App Store log, it takes the signature
+    of the symbolicated logs the Organizer grouped it with, so it's the same problem as on TestFlight.
+- **Diagnostics:** the hang, slow launch and disk write signatures Apple computes for the 5 latest builds and the one
+  on the App Store.
+- **The Organizer's counts** per crash point: every crash over the last 14 and 365 days, not only the downloaded
+  logs, with versions and systems.
+- **App Store crash counts** per day and version: the Analytics report "App Crashes", read by `track` with the Sales
+  and Reports key (Apple publishes it once enough devices crashed).
+
 ## Dashboards
 
 `dashboards/index.html` is a Claude dashboard (Dashboard artifact) over an app's history: rankings, visibility,
@@ -174,6 +211,7 @@ Test drafts are reviewed and approved before `asco testflight notes --apply`.
 | Search term popularity | Apple Ads Platform API, `POST /v1/insights/apps/search-term-popularity/query`. Relative 1–100 and 1–5 scores per country, weekly or monthly; only each genre's most searched terms |
 | Listing texts | App Store Connect API: reads; with `asco listing apply --apply` only `appInfoLocalizations` and `appStoreVersionLocalizations` |
 | TestFlight builds, What to Test, groups | App Store Connect API: `builds`, `betaGroups`; writes `betaBuildLocalizations`, `builds/{id}/relationships/betaGroups`, `betaAppReviewSubmissions` |
+| Crashes, hangs | App Store Connect API: `betaFeedbackCrashSubmissions` and their `crashLog`, `builds/{id}/diagnosticSignatures`; Analytics report "App Crashes"; Xcode's Organizer folder (`~/Library/Developer/Xcode/Products/<bundle ID>/Crashes`) |
 
 ## Tests
 

@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS demand (
     PRIMARY KEY (term, country, day));
 CREATE TABLE IF NOT EXISTS review_responses (
     review_id TEXT PRIMARY KEY, day TEXT NOT NULL, state TEXT NOT NULL, read_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS crash_counts (
+    app_id INTEGER NOT NULL, instance_id TEXT NOT NULL, day TEXT NOT NULL, version TEXT NOT NULL, device TEXT NOT NULL,
+    system TEXT NOT NULL, crashes INTEGER NOT NULL, devices INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS crash_counts_day ON crash_counts (app_id, day);
 CREATE TABLE IF NOT EXISTS app_info (
     app_id INTEGER PRIMARY KEY, primary_locale TEXT, read_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS popularity (
@@ -254,6 +258,32 @@ def save_acquisition(database, app_id, instance, access, report, rows):
             row["counts"]))
     database.execute("INSERT INTO analytics_instances VALUES (?, ?, ?, ?, ?)",
                      (app_id, instance["id"], access, instance.get("day"), now()))
+
+
+def save_crash_counts(database, app_id, instance, access, rows):
+    """An App Crashes report instance's rows, once (read back per day from the latest instance, never summed)."""
+    for row in rows:
+        database.execute("INSERT INTO crash_counts VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+            app_id, instance["id"], row["day"], row["version"], row["device"], row["system"], row["crashes"], row["devices"]))
+    database.execute("INSERT INTO analytics_instances VALUES (?, ?, ?, ?, ?)",
+                     (app_id, instance["id"], access, instance.get("day"), now()))
+
+
+def crash_counts(database, app_id, days=None):
+    """App Store crashes per day and version, each day from its latest report instance: crashes, and devices (summed
+    over device kinds and systems: a person on two devices counts twice)."""
+    sql = """
+        WITH ranked AS (
+            SELECT c.day, c.instance_id,
+                   ROW_NUMBER() OVER (PARTITION BY c.day ORDER BY i.day DESC, i.access = 'ONGOING' DESC,
+                                      i.read_at DESC) AS position
+            FROM (SELECT DISTINCT day, instance_id FROM crash_counts WHERE app_id = :app) c
+            JOIN analytics_instances i ON i.app_id = :app AND i.instance_id = c.instance_id)
+        SELECT c.day, c.version, SUM(c.crashes) AS crashes, SUM(c.devices) AS devices
+        FROM crash_counts c JOIN ranked r ON r.day = c.day AND r.instance_id = c.instance_id AND r.position = 1
+        WHERE c.app_id = :app AND c.day >= :since
+        GROUP BY c.day, c.version ORDER BY c.day, c.version"""
+    return [dict(row) for row in database.execute(sql, {"app": app_id, "since": since(days)})]
 
 
 ACQUISITION_GROUPS = ("source", "source_info", "campaign", "territory", "device")

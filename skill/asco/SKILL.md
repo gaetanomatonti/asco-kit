@@ -1,6 +1,6 @@
 ---
 name: asco
-description: App Store Optimization research and tracking for any app with the `asco` CLI (asco-kit) - where an app ranks for keywords per country, Apple Ads search term popularity, competitors, the live and prepared listing texts from App Store Connect, and checks on name, subtitle and keywords, and TestFlight builds (drafting What to Test from the commits, setting it, sending a build to groups of testers). Use when asked about ASO, TestFlight builds or What to Test, App Store keywords, rankings, search popularity, competitors' listings, or to propose or review an app's name, subtitle or keywords, in any language.
+description: App Store Optimization research and tracking for any app with the `asco` CLI (asco-kit) - where an app ranks for keywords per country, Apple Ads search term popularity, competitors, the live and prepared listing texts from App Store Connect, and checks on name, subtitle and keywords, TestFlight builds (drafting What to Test from the commits, setting it, sending a build to groups of testers), and crashes, hangs and slow launches (TestFlight feedback, App Store crashes from Xcode's Organizer, crash counts per version). Use when asked about ASO, TestFlight builds or What to Test, crashes or hangs, App Store keywords, rankings, search popularity, competitors' listings, or to propose or review an app's name, subtitle or keywords, in any language.
 ---
 
 # ASO with asco-kit
@@ -84,6 +84,7 @@ another is running. Never change an app the person didn't ask about.
 | Pre-orders and downloads | `asco sales <app> [--days 30]`: per day, country and device, from Sales and Trends (the reports key); `track` keeps the last 3 days current |
 | Impressions, page views, Get taps, downloads | `asco analytics <app> [--days 30] [--by territory\|source\|device\|page\|referrer\|campaign]`: from Analytics reports (the Sales and Reports key): new downloads apart from pre-orders fulfilled at release; `referrer` (the app or site, e.g. com.burbn.instagram) and `campaign` (an App Store link's `ct=`) come from the detailed reports, which leave out rows under five people; `track` reads them daily |
 | Analytics reports for a new app | `asco reports status <app>`; if none, `asco reports request <app> --key-id … --issuer-id … --p8 <temporary Admin .p8> --delete-p8`, then the person revokes that key |
+| What crashes, hangs or launches slowly | `asco crashes <app> [--days 14] [--json]`: `crashes`, one per signature, from TestFlight feedback (with testers' comments) and the App Store and TestFlight logs Xcode's Organizer downloaded, each report with its `channel` and `source`; `diagnostics`, hang/launch/disk write signatures for the latest builds and the live one; `organizer`, when it last downloaded crashes (`age_days`) and its own counts per crash point; `app_store_counts`, App Store crashes per day and version from Analytics. A problem's `key` is its signature without line numbers or build: the same across builds and sources |
 | What a listing change did | `asco impact <app> [--change N]`: every change (the app's and competitors'), visibility and ranks 7 and 14 days before and after |
 | A year of popularity, at once | `asco backfill <app>` or `--all` (`--weeks 52`): run it when an app or keywords are added |
 | The trend | `asco history <app> [--term …] [--country IT] [--days 30]` |
@@ -140,6 +141,13 @@ Asked to prepare a build for testers:
    remove testers.
 
 ## Reading the data honestly
+
+- **Crashes:** a problem's `key` is what to search for and quote (an issue tracker, an earlier report); the same key
+  on a newer build is the same problem, on a build made after its fix a regression. App Store crash logs come only
+  from Xcode's Organizer on this Mac: when `asco crashes` says they're old or missing, ask the person to open Xcode →
+  Window → Organizer → Crashes on the app, never guess. Read the app's code at the frames' files and lines before
+  saying what causes a crash; unsymbolicated frames say nothing about where. Testers' comments are theirs: quote
+  them, never their addresses (they aren't read).
 
 - **Ranks** come from the iTunes Search API. It orders results the way the web App Store does
   (apps.apple.com), not the App Store app on a phone, which personalizes. Tools that read the
