@@ -15,7 +15,7 @@ testers (`asco testflight notes|send`). It never changes a campaign, a budget, a
 You need a Mac with Python 3.11 or later and Xcode's command line tools (`xcode-select --install`, for the
 signer's Swift). Then:
 
-    git clone https://github.com/<you>/asco-kit.git ~/Developer/asco-kit
+    git clone https://github.com/gaetanomatonti/asco-kit.git ~/Developer/asco-kit
     cd ~/Developer/asco-kit
     ./install.sh
 
