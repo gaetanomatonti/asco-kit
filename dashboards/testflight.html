@@ -1,0 +1,307 @@
+<title>TestFlight notes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column of build context, then the locales side by side as two sheets of copy, then who gets it. */
+:root {
+  --bg: #f3f4f6; --surface: #ffffff; --ink: #14181f; --muted: #5d6573; --line: #dde1e7;
+  --accent: #2d5bd7; --accent-ink: #ffffff; --ok: #1d7a4b; --ok-bg: #e3f4ea; --wait: #9a5b00; --wait-bg: #fbefd9;
+  --ask: #a33a2b; --ask-bg: #fbe5e1; --field: #fbfbfc;
+  --ui: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1216; --surface: #171b21; --ink: #e8ebf0; --muted: #98a1ae; --line: #2a3039;
+  --accent: #7b9cff; --accent-ink: #0f1216; --ok: #6fd39e; --ok-bg: #16301f; --wait: #f1b860; --wait-bg: #33270f;
+  --ask: #ff9a8a; --ask-bg: #3a1c17; --field: #12161b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1216; --surface: #171b21; --ink: #e8ebf0; --muted: #98a1ae; --line: #2a3039;
+  --accent: #7b9cff; --accent-ink: #0f1216; --ok: #6fd39e; --ok-bg: #16301f; --wait: #f1b860; --wait-bg: #33270f;
+  --ask: #ff9a8a; --ask-bg: #3a1c17; --field: #12161b; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--ui); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 22px; }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { color: var(--muted); margin: 2px 0 0; }
+.builds { display: flex; flex-wrap: wrap; gap: 6px; }
+.builds button { font: 500 13px var(--mono); padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); cursor: pointer; }
+.builds button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.summary .num { font: 600 18px var(--mono); }
+.summary .meta { color: var(--muted); font-size: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
+  padding: 3px 9px; border-radius: 999px; background: var(--wait-bg); color: var(--wait); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.ask { background: var(--ask-bg); color: var(--ask); }
+.summary .chip { margin-left: auto; }
+
+details.changes { color: var(--muted); }
+details.changes summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
+details.changes ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+details.changes code { font: 12px var(--mono); color: var(--muted); }
+
+.locales { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+.sheet { min-width: 0; display: grid; gap: 10px; align-content: start; padding: 16px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 10px; }
+.sheet.approved { border-color: var(--ok); }
+.sheet-head { display: flex; align-items: center; gap: 10px; }
+.sheet-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.sheet-head .code { font: 12px var(--mono); color: var(--muted); }
+.sheet-head .chip { margin-left: auto; }
+textarea { width: 100%; box-sizing: border-box; min-height: 300px; resize: vertical; padding: 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--field); color: var(--ink); font: 15px/1.55 var(--ui); }
+textarea[readonly] { opacity: 0.8; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.count { font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.count.over { color: var(--ask); }
+.saved { font-size: 12px; color: var(--muted); }
+.spacer { flex: 1; }
+.btn { font: 600 14px var(--ui); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer;
+  background: var(--surface); color: var(--ink); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.link { border: 0; background: none; padding: 4px 0; color: var(--accent); font-weight: 500; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.ask-box { display: grid; gap: 6px; }
+.ask-box label { font-size: 13px; color: var(--muted); }
+.ask-box input { font: 14px var(--ui); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--field); color: var(--ink); width: 100%; box-sizing: border-box; }
+.applied { font-size: 13px; color: var(--ok); }
+
+section.shared { display: grid; gap: 10px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+section.shared.pending, section.shared:has(.chip.ask) { border-color: var(--ask); }
+section.shared h2 { margin: 0; font-size: 16px; font-weight: 600; }
+section.shared p { margin: 0; color: var(--muted); font-size: 14px; }
+section.shared .sheet-head .chip { margin-left: auto; }
+textarea.shared-text { min-height: 84px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+section.groups { display: grid; gap: 10px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+section.groups h2 { margin: 0; font-size: 16px; font-weight: 600; }
+section.groups p { margin: 0; color: var(--muted); font-size: 14px; max-width: 70ch; }
+.group-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.group-list label { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--line);
+  border-radius: 8px; cursor: pointer; font-size: 14px; }
+.group-list label.off { cursor: default; color: var(--muted); }
+.group-list small { color: var(--muted); }
+
+.empty { padding: 40px 16px; text-align: center; color: var(--muted); background: var(--surface);
+  border: 1px dashed var(--line); border-radius: 10px; }
+.empty strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 4px; }
+footer { color: var(--muted); font-size: 13px; max-width: 75ch; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>What to Test</h1>
+      <p class="sub" id="sub">The notes for TestFlight testers, to review and approve.</p>
+    </div>
+    <nav class="builds" id="builds" aria-label="Build"></nav>
+  </header>
+  <main id="main" style="display:grid;gap:22px">
+    <div class="empty" id="empty"><strong>No builds to review</strong>When Claude drafts a build's notes, they show up here.</div>
+  </main>
+  <footer id="foot">Edit the text freely: it saves on its own. When a language is ready, press Approve, then tell Claude in chat:
+    it sets the approved text on App Store Connect, with your Touch ID. Notes (for every language or just one) tell
+    Claude what to rewrite: once it has, it clears them.</footer>
+</div>
+
+<script>
+const MAX = 4000;
+// A locale's name in its own language ("Italiano", "Deutsch (Deutschland)"), from the browser: any App Store Connect locale.
+const language = locale => { try { return new Intl.DisplayNames([locale], { type: "language" }).of(locale) || locale; } catch { return locale; } };
+const state = { builds: [], notes: {}, selected: null, canWrite: true, db: null };
+const pending = {};  // per note doc: a timer for the text being typed
+const unsent = {};   // notes typed but not sent yet, kept across redraws
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.className = v; else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, ""); else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  return el;
+};
+const day = iso => { try { return new Date(iso).toLocaleString("en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso; } };
+
+function statusOf(build) {
+  const notes = (build.locales || []).map(l => state.notes[`${build.id}_${l}`]).filter(Boolean);
+  if (build.status === "sent") return ["ok", "Sent to testers"];
+  if (notes.length && notes.every(n => n.applied && n.applied === n.text)) return ["ok", "Set on App Store Connect"];
+  if (build.note || notes.some(n => n.note && !n.approved)) return ["ask", "Changes requested"];
+  if (notes.length && notes.every(n => n.approved)) return ["ok", "Approved, not set yet"];
+  return ["", "To review"];
+}
+
+function render() {
+  const nav = $("#builds"), main = $("#main");
+  // The app's name, when the builds carry it; neutral wording otherwise.
+  const app = (state.builds.find(b => b.app) || {}).app;
+  document.title = app ? `${app} TestFlight` : "TestFlight notes";
+  $("#sub").textContent = app ? `${app} on TestFlight: the notes for testers, to review and approve.` : "The notes for TestFlight testers, to review and approve.";
+  nav.replaceChildren(...state.builds.map(b => h("button", {
+    "aria-pressed": String(b.id === state.selected), onclick: () => { state.selected = b.id; remember(); render(); }
+  }, `${b.version} (${b.build})`)));
+  const build = state.builds.find(b => b.id === state.selected);
+  if (!build) { main.replaceChildren($("#empty") || emptyState()); return; }
+  const [kind, label] = statusOf(build);
+  const focused = document.activeElement && document.activeElement.id;
+  const caret = focused && document.activeElement.selectionStart;
+  main.replaceChildren(
+    h("div", { class: "summary" },
+      h("span", { class: "num" }, `${build.version} (${build.build})`),
+      h("span", { class: "meta" }, `uploaded ${day(build.uploaded)}` + (build.previous ? ` · changes since ${build.previous.version} (${build.previous.build})` : "")),
+      h("span", { class: `chip ${kind}` }, label)),
+    (build.changes || []).length ? h("details", { class: "changes" },
+      h("summary", {}, `Where it comes from: ${build.changes.length} changes since the previous build`),
+      h("ul", {}, build.changes.map(c => h("li", {}, c.text, c.ref ? h("span", {}, " ", h("code", {}, c.ref)) : null)))) : null,
+    shared(build),
+    h("div", { class: "locales" }, (build.locales || []).map(l => sheet(build, l))),
+    groups(build));
+  if (focused) { const el = document.getElementById(focused); if (el) { el.focus(); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
+}
+
+function shared(build) {
+  // What to change in every language at once: Claude rewrites each locale from it, then clears it.
+  const box = h("textarea", { id: `shared-${build.id}`, class: "shared-text", readonly: !state.canWrite,
+    placeholder: "E.g. drop the performance part, ask for screenshots of anything that looks off, end with a shorter thank-you",
+    oninput: e => { unsent[box.id] = e.target.value; } });
+  box.value = unsent[box.id] ?? build.note ?? "";
+  const status = h("span", { class: "saved", id: `shared-saved-${build.id}` },
+    build.note ? "Claude reads it and rewrites every language." : "");
+  return h("section", { class: "shared" },
+    h("div", { class: "sheet-head" }, h("h2", {}, "Notes for every language"),
+      build.note ? h("span", { class: "chip ask" }, "To apply") : null),
+    h("p", {}, "They apply to every language. Anything about one language only goes in its own sheet."),
+    h("label", { for: box.id, class: "visually-hidden" }, "Notes for every language"),
+    box,
+    h("div", { class: "row" }, status, h("span", { class: "spacer" }),
+      build.note ? h("button", { class: "btn link", disabled: !state.canWrite, onclick: () => { delete unsent[box.id]; buildWrite(build.id, { note: "" }); } }, "Remove note") : null,
+      h("button", { class: "btn", disabled: !state.canWrite, onclick: () => { delete unsent[box.id]; buildWrite(build.id, { note: box.value.trim() }); } },
+        build.note ? "Update note" : "Send note")));
+}
+
+function emptyState() {
+  return h("div", { class: "empty", id: "empty" }, h("strong", {}, "No builds to review"), "When Claude drafts a build's notes, they show up here.");
+}
+
+function sheet(build, locale) {
+  const key = `${build.id}_${locale}`, note = state.notes[key] || { text: "", draft: "" };
+  const text = note.text ?? note.draft ?? "";
+  const over = text.length > MAX;
+  const chip = note.applied && note.applied === text ? ["ok", "Set"] : note.approved ? ["ok", "Approved"]
+    : note.note ? ["ask", "Changes requested"] : ["", "To review"];
+  const area = h("textarea", { id: `text-${key}`, "aria-label": `What to Test, ${language(locale)}`, readonly: !state.canWrite,
+    oninput: e => typed(key, e.target.value) });
+  area.value = text;
+  const ask = h("input", { id: `ask-${key}`, type: "text", placeholder: "E.g. \"recipes\" sounds off here, use \"salad\"",
+    oninput: e => { unsent[ask.id] = e.target.value; } });
+  ask.value = unsent[ask.id] ?? note.note ?? "";
+  return h("article", { class: `sheet${note.approved ? " approved" : ""}` },
+    h("div", { class: "sheet-head" }, h("h2", {}, language(locale)), h("span", { class: "code" }, locale), h("span", { class: `chip ${chip[0]}` }, chip[1])),
+    area,
+    h("div", { class: "row" },
+      h("span", { class: `count${over ? " over" : ""}`, id: `count-${key}` }, `${text.length} / ${MAX}`),
+      note.draft && text !== note.draft ? h("button", { class: "btn link", disabled: !state.canWrite, onclick: () => write(key, { text: note.draft, approved: false }) }, "Back to Claude's draft") : null,
+      h("span", { class: "saved", id: `saved-${key}` }),
+      h("span", { class: "spacer" }),
+      note.approved
+        ? h("button", { class: "btn", disabled: !state.canWrite, onclick: () => write(key, { approved: false }) }, "Undo approval")
+        : h("button", { class: "btn primary", disabled: !state.canWrite || over || !text.trim(), onclick: () => approve(key) }, "Approve")),
+    note.approved ? null : h("div", { class: "ask-box" },
+      h("label", { for: `ask-${key}` }, `Changes for ${language(locale)} only`),
+      h("div", { class: "row" }, ask, h("button", { class: "btn", disabled: !state.canWrite,
+        onclick: () => { delete unsent[ask.id]; write(key, { note: ask.value.trim(), approved: false }); } }, "Send note"))),
+    note.applied ? h("div", { class: "applied" }, note.applied === text ? "This text is on App Store Connect." : "App Store Connect still has the previous text.") : null);
+}
+
+function groups(build) {
+  const list = build.groups || [];
+  if (!list.length) return null;
+  const chosen = new Set(build.send || []);
+  return h("section", { class: "groups" },
+    h("h2", {}, "Who gets it"),
+    h("p", {}, "Pick the groups: Claude reads them from here and sends the build once you confirm. External groups get it after Apple's Beta App Review, which needs the What to Test."),
+    h("div", { class: "group-list" }, list.map(g => {
+      const has = (build.has || []).includes(g.name), auto = g.internal && g.all_builds;
+      const id = `group-${build.id}-${g.name.replace(/[^\w-]/g, "_")}`;
+      if (has || auto) return h("label", { class: "off" }, `✓ ${g.name}`, h("small", {}, has ? "already has it" : "gets every build"));
+      return h("label", { for: id }, h("input", { id, type: "checkbox", checked: chosen.has(g.name), disabled: !state.canWrite,
+        onchange: e => { const next = new Set(build.send || []); e.target.checked ? next.add(g.name) : next.delete(g.name);
+          buildWrite(build.id, { send: [...next] }); } }), g.name, h("small", {}, g.internal ? "internal" : "external"));
+    })));
+}
+
+function typed(key, value) {
+  const count = document.getElementById(`count-${key}`);
+  if (count) { count.textContent = `${value.length} / ${MAX}`; count.classList.toggle("over", value.length > MAX); }
+  const saved = document.getElementById(`saved-${key}`);
+  if (saved) saved.textContent = "…";
+  clearTimeout(pending[key]);
+  pending[key] = setTimeout(() => write(key, { text: value, approved: false }), 700);
+}
+
+async function approve(key) {
+  const area = document.getElementById(`text-${key}`);
+  clearTimeout(pending[key]);
+  await write(key, { text: area ? area.value : state.notes[key].text, approved: true, note: "" });
+}
+
+const queue = {};
+async function write(key, patch) {
+  if (!state.db) return;
+  const run = async () => {
+    const saved = () => document.getElementById(`saved-${key}`);
+    try {
+      await state.db.doc(`notes/${key}`).update({ ...patch, updatedAt: new Date().toISOString() });
+      if (saved()) saved().textContent = "Saved";
+    } catch (e) {
+      if (e && e.code === "invalid_argument") { state.canWrite = false; render(); }
+      if (saved()) saved().textContent = "Not saved: " + (e && e.message || "error");
+    }
+  };
+  queue[key] = (queue[key] || Promise.resolve()).then(run);
+  return queue[key];
+}
+
+async function buildWrite(id, patch) {
+  try { await state.db.doc(`builds/${id}`).update({ ...patch, updatedAt: new Date().toISOString() }); }
+  catch (e) { if (e && e.code === "invalid_argument") { state.canWrite = false; render(); } }
+}
+
+function remember() { try { localStorage.setItem("build", state.selected); } catch {} }
+function recalled() { try { return localStorage.getItem("build"); } catch { return null; } }
+
+(async () => {
+  render();
+  const db = await claude.use("db");
+  if (!db) { $("#foot").textContent = "This view can't read the notes: open it from claude.ai."; return; }
+  state.db = db;
+  const user = await claude.use("user");
+  if (user && user.can && (await user.can("data.write")) === false) state.canWrite = false;
+  db.collection("builds").orderBy("uploaded", "desc").onSnapshot(snap => {
+    state.builds = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (!state.builds.some(b => b.id === state.selected)) {
+      const kept = recalled();
+      state.selected = state.builds.some(b => b.id === kept) ? kept : state.builds[0] && state.builds[0].id;
+    }
+    render();
+  }, () => {});
+  db.collection("notes").onSnapshot(snap => {
+    const typing = document.activeElement && document.activeElement.tagName === "TEXTAREA" ? document.activeElement.id : null;
+    for (const d of snap.docs) state.notes[d.id] = d.data();
+    // While a field is being typed in, its own echo doesn't redraw it under the cursor.
+    if (typing && snap.docChanges().every(c => `text-${c.doc.id}` === typing)) return;
+    render();
+  }, () => {});
+})();
+</script>

@@ -1,0 +1,925 @@
+<title>ASO dashboard</title>
+<style>
+  .ax { display: grid; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); }
+  .ax-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--cds-gap-md); }
+  .ax-title { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); }
+  .ax-takeaway { margin: var(--cds-gap-xs) 0 0; color: var(--color-fg-muted); max-width: 62ch; }
+  .ax-countries { display: inline-flex; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; }
+  .ax-countries button { font: inherit; padding: var(--cds-pad-xs) var(--cds-pad-md); background: transparent; color: var(--color-fg-muted); border: 0; cursor: pointer; }
+  .ax-countries button[aria-pressed="true"] { background: var(--color-panel); color: var(--color-fg); }
+  .ax-countries button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+  .ax-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--cds-gap-md); }
+  .ax-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); min-width: 0; }
+  .ax-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ax-big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; margin-top: var(--cds-gap-xs); }
+  .ax-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-xs); min-height: 1.2em; }
+  .ax-h { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+  .ax-note { margin: var(--cds-gap-xs) 0 var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ax-scroll { max-height: 34rem; overflow: auto; }
+  .ax-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-body); }
+  .ax-table th { position: sticky; top: 0; background: var(--color-panel); text-align: left; font-weight: var(--cds-font-weight-medium); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); }
+  .ax-table th button { all: unset; cursor: pointer; }
+  .ax-table th button:focus-visible { outline: 2px solid var(--color-fg); }
+  .ax-table td { padding: var(--cds-pad-xs) var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ax-table td.num, .ax-table th.num { text-align: right; }
+  .ax-keywords tbody tr { cursor: pointer; }
+  .ax-table tbody tr:hover td { background: var(--cds-surface-popover); }
+  .ax-table tbody tr[aria-selected="true"] td { background: var(--cds-surface-popover); font-weight: var(--cds-font-weight-medium); }
+  .ax-up { color: var(--color-ok); }
+  .ax-down { color: var(--color-bad); }
+  .ax-off { color: var(--color-fg-muted); }
+  .ax-pop { display: inline-flex; align-items: center; gap: var(--cds-gap-xs); }
+  .ax-pop i { display: inline-block; height: 6px; border-radius: 3px; background: var(--cds-chart-muted); }
+  .ax-hide-narrow { }
+  @media (max-width: 40rem) { .ax-hide-narrow { display: none; } }
+  .ax-chart { position: relative; min-height: 260px; }
+  .ax-changes-box { margin-top: var(--cds-gap-md); max-height: 16rem; }
+  #funnel .ax-figures { margin-top: var(--cds-gap-sm); }
+  #funnel .ax-figures .ax-card { background: transparent; }
+  .ax-funnel-chart { margin-top: var(--cds-gap-md); min-height: 220px; }
+  .ax-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--cds-gap-md); margin-top: var(--cds-gap-md); }
+  .ax-small { max-height: 18rem; }
+  .ax-todo { margin: 0; padding-left: 1.4em; display: grid; gap: var(--cds-gap-sm); }
+  .ax-todo li { max-width: 80ch; }
+  .ax-todo li[data-priority="1"]::marker, .ax-todo li[data-priority="2"]::marker { color: var(--color-bad); font-weight: var(--cds-font-weight-medium); }
+  .ax-todo li.ax-quiet { list-style: none; color: var(--color-fg-muted); margin-left: -1.4em; }
+  .ax-reviews { display: grid; gap: var(--cds-gap-sm); margin-top: var(--cds-gap-md); }
+  .ax-review { border-top: 1px solid var(--color-border-line); padding-top: var(--cds-gap-sm); min-width: 0; }
+  .ax-review-head { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: baseline; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ax-review-head b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+  .ax-stars { color: var(--color-warn); letter-spacing: 1px; }
+  .ax-review p { margin: var(--cds-gap-xs) 0 0; overflow-wrap: anywhere; }
+  .ax-review.ax-self { border-top-color: var(--color-fg); }
+  .ax-changes td:last-child { white-space: normal; min-width: 14rem; }
+  .ax-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); border-radius: var(--cds-radius); box-shadow: var(--cds-shadow-popover); padding: var(--cds-pad-xs) var(--cds-pad-sm); font-size: var(--cds-font-size-caption); white-space: nowrap; }
+  .ax-tip .d { color: var(--cds-text-secondary); }
+  .ax-tip .s { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .ax-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-top: var(--cds-gap-sm); }
+  .ax-legend span::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--sw); }
+  .ax-fail { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: inherit; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ax-fail::before { content: ""; width: .375rem; height: .375rem; border-radius: 50%; background: var(--color-bad); }
+  [data-dash-source-state=empty] { color: transparent; }
+  [data-dash-source-state=refreshing] { opacity: .5; transition: opacity var(--cds-dur-slow); }
+</style>
+
+<div class="ax">
+  <header class="ax-head" id="overview">
+    <div>
+      <h1 class="ax-title">ASO dashboard</h1>
+      <p class="ax-takeaway dash-skeleton" data-source="summary" data-field="text">—</p>
+    </div>
+    <div class="ax-countries" role="group" aria-label="Country"></div>
+  </header>
+
+  <section class="ax-card" id="todo">
+    <h2 class="ax-h">What to do</h2>
+    <p class="ax-note" data-role="todo-period"></p>
+    <ol class="ax-todo" data-source="actions"></ol>
+  </section>
+
+  <section class="ax-figures" id="figures">
+    <div class="ax-card">
+      <div class="ax-label">Tracked terms</div>
+      <div class="ax-big dash-skeleton" data-source="figures" data-field="tracked">—</div>
+      <div class="ax-sub">in this country</div>
+    </div>
+    <div class="ax-card">
+      <div class="ax-label">In the top 200 results</div>
+      <div class="ax-big dash-skeleton" data-source="figures" data-field="ranked">—</div>
+      <div class="ax-sub"><span data-source="figures" data-field="share"></span> of tracked terms</div>
+    </div>
+    <div class="ax-card">
+      <div class="ax-label">In the top 50</div>
+      <div class="ax-big dash-skeleton" data-source="figures" data-field="top50">—</div>
+      <div class="ax-sub">where search really shows</div>
+    </div>
+    <div class="ax-card">
+      <div class="ax-label">Best rank</div>
+      <div class="ax-big dash-skeleton" data-source="figures" data-field="best">—</div>
+      <div class="ax-sub" data-source="figures" data-field="bestTerm"></div>
+    </div>
+  </section>
+
+  <section class="ax-card" id="funnel">
+    <h2 class="ax-h">From store to download</h2>
+    <p class="ax-note">All countries, from App Store Connect's reports. Impressions: the icon seen in a list or in search. Page views: the app's page opened. Taps: on Get or Pre-Order. Pre-orders and downloads come from the sales reports: at release every pre-order becomes a download, and here it counts once, on the day it was made. Downloads by source and campaigns (links with ct=) come from Apple's Downloads report. Apple leaves out rows with fewer than 5 users, and the last 2–3 days can still change.</p>
+    <div class="ax-figures">
+      <div class="ax-card">
+        <div class="ax-label">Impressions</div>
+        <div class="ax-big dash-skeleton" data-source="funnel_totals" data-field="impressions">—</div>
+        <div class="ax-sub">every recorded day</div>
+      </div>
+      <div class="ax-card">
+        <div class="ax-label">Page views</div>
+        <div class="ax-big dash-skeleton" data-source="funnel_totals" data-field="page_views">—</div>
+        <div class="ax-sub"><span data-source="funnel_totals" data-field="view_rate"></span> of impressions</div>
+      </div>
+      <div class="ax-card">
+        <div class="ax-label">Taps on Get or Pre-Order</div>
+        <div class="ax-big dash-skeleton" data-source="funnel_totals" data-field="get_taps">—</div>
+        <div class="ax-sub"><span data-source="funnel_totals" data-field="tap_rate"></span> of page views</div>
+      </div>
+      <div class="ax-card">
+        <div class="ax-label">Pre-orders and downloads</div>
+        <div class="ax-big dash-skeleton" data-source="funnel_totals" data-field="acquired">—</div>
+        <div class="ax-sub"><span data-source="funnel_totals" data-field="preorders"></span> pre-orders, <span data-source="funnel_totals" data-field="downloads"></span> new downloads</div>
+      </div>
+    </div>
+    <div class="ax-chart ax-funnel-chart" data-source="funnel_days"></div>
+    <div class="ax-legend ax-funnel-legend" data-source="funnel_days"></div>
+    <div class="ax-two">
+      <div class="ax-scroll ax-small">
+        <table class="ax-table ax-funnel-countries" data-source="funnel_countries" data-row-key="country">
+          <thead><tr>
+            <th data-field="country">Country</th><th class="num" data-field="impressions">Impr.</th>
+            <th class="num" data-field="page_views">Views</th><th class="num" data-field="get_taps">Taps</th>
+            <th class="num" data-field="acquired">Pre-orders and downloads</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="ax-scroll ax-small">
+        <table class="ax-table ax-funnel-sources" data-source="funnel_sources" data-row-key="source">
+          <thead><tr>
+            <th data-field="source">Source</th><th class="num" data-field="impressions">Impr.</th>
+            <th class="num" data-field="page_views">Views</th><th class="num" data-field="get_taps">Taps</th>
+            <th class="num" data-field="downloads">Downloads</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+        <table class="ax-table ax-funnel-campaigns" data-source="campaign_totals" data-row-key="campaign">
+          <thead><tr>
+            <th data-field="campaign">Campaign (ct=)</th><th class="num" data-field="page_views">Views</th>
+            <th class="num" data-field="downloads">Downloads</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="ax-card" id="ratings">
+    <h2 class="ax-h">Ratings and reviews</h2>
+    <p class="ax-note">In the country chosen above: how many ratings your app and its competitors have, the average and how many they gained in the last 7 days, then the latest reviews. Ratings weigh on search rank and on how many page views become downloads.</p>
+    <div class="ax-scroll ax-small">
+      <table class="ax-table ax-ratings" data-source="ratings_now" data-row-key="country,app">
+        <thead><tr>
+          <th data-field="app">App</th><th class="num" data-field="count">Ratings</th>
+          <th class="num" data-field="average">Average</th><th class="num" data-field="week">In 7 days</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="ax-reviews" data-source="reviews"></div>
+  </section>
+
+  <section class="ax-card" id="visibility">
+    <h2 class="ax-h">Visibility and listing changes</h2>
+    <p class="ax-note">asco-kit's estimate, not Apple's: for each tracked term, its popularity times a weight for the rank (1 at #1, 0.5 at #4, 0.1 at #100, 0 beyond the results), out of 100 if your app ranked first everywhere. Vertical lines are listing changes: solid for your app's, dashed for competitors'. Greyed out in the table: the day tracking of each listing began.</p>
+    <div class="ax-chart" data-source="visibility changes"></div>
+    <div class="ax-scroll ax-changes-box">
+      <table class="ax-table ax-changes" data-source="changes" data-row-key="day,app,scope">
+        <thead><tr>
+          <th data-field="day">Day</th>
+          <th data-field="app">App</th>
+          <th class="ax-hide-narrow" data-field="scope">Where</th>
+          <th data-field="what">What changed</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="ax-note ax-changes-empty" hidden>No listing recorded yet for this country.</p>
+  </section>
+
+  <section class="ax-card" id="keywords">
+    <h2 class="ax-h">Keywords</h2>
+    <p class="ax-note">Today's rank in search results (apps.apple.com order, top 200), the change since the day before, the highest-ranked competitor and last week's Apple Ads popularity. A dash in your app's column: beyond the number in Results; in Popularity: below the threshold above which Apple lists a term, not zero searches. For those, Estimate says how much the App Store's autocomplete suggests the term (0–100, our own scale: compare it between terms, not with popularity; 0 = never suggested). Select a row to see its trend.</p>
+    <div class="ax-scroll">
+      <table class="ax-table ax-keywords" data-source="board" data-row-key="country,term">
+        <thead><tr>
+          <th data-field="term"><button data-sort="term">Term</button></th>
+          <th class="num" data-field="rank"><button data-sort="rank" data-role="app-column">Your app</button></th>
+          <th class="num" data-field="change"><button data-sort="change">Change</button></th>
+          <th class="ax-hide-narrow" data-field="rival"><button data-sort="rival">Top competitor</button></th>
+          <th class="num ax-hide-narrow" data-field="rivalRank"><button data-sort="rivalRank">Rank</button></th>
+          <th data-field="popularity"><button data-sort="popularity">Popularity</button></th>
+          <th class="num" data-field="demand"><button data-sort="demand">Estimate</button></th>
+          <th class="num ax-hide-narrow" data-field="depth"><button data-sort="depth">Results</button></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="ax-card" id="trend">
+    <h2 class="ax-h" data-role="trend-title">Trend</h2>
+    <p class="ax-note" data-role="trend-note"></p>
+    <div class="ax-chart" data-source="ranks"></div>
+    <div class="ax-legend" data-source="ranks"></div>
+  </section>
+
+  <section class="ax-card" id="demand">
+    <h2 class="ax-h" data-role="demand-title">Popularity over the last year</h2>
+    <p class="ax-note" data-role="demand-note"></p>
+    <div class="ax-chart" data-source="weekly"></div>
+  </section>
+</div>
+
+<script>
+  // Latest day's places per country and term, the day before for the change, the best competitor, and
+  // Apple Ads' popularity (a term can be listed in several genres: the highest score is kept).
+  dash.calc('board', {
+    title: 'Keywords by country',
+    description: "Per country and term: the app's rank on the last recorded day and the day before, the highest-ranked competitor that day, last week's Apple Ads popularity (the highest among the genres Apple lists the term in) and, for terms Apple doesn't list, the latest estimate from the autocomplete.",
+    inputs: ['ranks', 'popularity', 'demand'],
+    fn: (ranks, popularity, demand) => {
+      const out = [];
+      const byCountry = d3.group(ranks, (r) => r.country);
+      // Grouped once, not filtered per term: a year of weekly popularity is thousands of rows.
+      const popularityOf = d3.group(popularity, (p) => p.country, (p) => p.term);
+      const demandOf = d3.group(demand, (d) => d.country, (d) => d.term);
+      for (const [country, rows] of byCountry) {
+        const days = [...new Set(rows.map((r) => r.day))].sort();
+        const last = days[days.length - 1];
+        const prev = days.length > 1 ? days[days.length - 2] : null;
+        for (const [term, termRows] of d3.group(rows, (r) => r.term)) {
+          const self = termRows.find((r) => r.self && r.day === last);
+          if (!self) continue;
+          const before = prev ? termRows.find((r) => r.self && r.day === prev) : null;
+          const rivals = termRows.filter((r) => !r.self && r.day === last && r.rank != null).sort((a, b) => a.rank - b.rank);
+          const pops = popularityOf.get(country)?.get(term) || [];
+          const lastWeek = d3.max(pops, (p) => p.week);
+          const best = pops.filter((p) => p.week === lastWeek).sort((a, b) => b.popularity - a.popularity)[0];
+          const guess = [...(demandOf.get(country)?.get(term) || [])].sort((a, b) => d3.descending(a.day, b.day))[0];
+          out.push({
+            country, term, day: last, rank: self.rank, depth: self.depth,
+            change: before && before.rank != null && self.rank != null ? before.rank - self.rank : null,
+            rival: rivals[0] ? rivals[0].app : null, rivalRank: rivals[0] ? rivals[0].rank : null,
+            popularity: best ? best.popularity : null, genre: best ? best.genre : null,
+            demand: !best && guess ? Number(guess.estimate) : null,
+          });
+        }
+      }
+      return out;
+    },
+  });
+
+  // One value a week per country and term: the highest score among the genres Apple lists it in.
+  dash.calc('weekly', {
+    title: 'Popularity by week',
+    description: 'Per country, term and week: the highest popularity among the genres Apple Ads lists the term in.',
+    inputs: ['popularity'],
+    fn: (popularity) => d3.flatRollup(popularity, (v) => d3.max(v, (p) => p.popularity), (p) => p.country, (p) => p.term, (p) => p.week)
+      .map(([country, term, week, popularity]) => ({ country, term, week, popularity })),
+  });
+
+  // From the store to the app, all countries: Analytics (impressions, page views, Get taps) beside Sales and
+  // Trends (pre-orders, downloads). Re-downloads and updates aren't new people: left out.
+  const sumBy = (rows, key, fields) => [...d3.rollup(rows, (v) => Object.fromEntries(fields.map((f) => [f, d3.sum(v, (r) => r[f] || 0)])), (r) => r[key])]
+    .map(([k, sums]) => ({ [key]: k, ...sums }));
+  // New people: pre-orders (net of cancellations) and downloads. At the release every pre-order becomes a
+  // download: a negative row that day takes them out again, so each counts once, the day it was made.
+  const acquiredOf = (sales) => {
+    const release = d3.min(sales.filter((r) => r.kind === 'download' && r.units), (r) => r.day);
+    const preorders = sales.filter((r) => r.kind === 'preorder').map((r) => ({ ...r, units: r.units - (r.cancelled || 0) }));
+    const fulfilled = release ? sumBy(preorders.filter((r) => r.day < release), 'country', ['units'])
+      .map((r) => ({ day: release, country: r.country, kind: 'fulfilled', units: -r.units })) : [];
+    return [...preorders, ...sales.filter((r) => r.kind === 'download'), ...fulfilled];
+  };
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+
+  dash.calc('funnel_days', {
+    title: 'From store to download, by day',
+    description: 'Per day, all countries: impressions, page views and taps on Get (Analytics), pre-orders and downloads (sales, without re-downloads and updates).',
+    inputs: ['engagement', 'sales'],
+    fn: (engagement, sales) => {
+      const store = sumBy(engagement, 'day', ['impressions', 'page_views', 'get_taps']);
+      const got = sumBy(acquiredOf(sales), 'day', ['units']);
+      const days = [...new Set([...store.map((r) => r.day), ...got.map((r) => r.day)])].sort();
+      return days.map((day) => {
+        const s = store.find((r) => r.day === day) || {};
+        return { day, impressions: s.impressions || 0, page_views: s.page_views || 0, get_taps: s.get_taps || 0,
+                 acquired: (got.find((r) => r.day === day) || {}).units || 0 };
+      });
+    },
+  });
+
+  dash.calc('funnel_totals', {
+    title: 'From store to download, in total',
+    description: 'Sums over every day and country, and the rates: page views over impressions, taps over page views. New downloads: without the pre-orders fulfilled at release.',
+    inputs: ['engagement', 'sales'],
+    fn: (engagement, sales) => {
+      const impressions = d3.sum(engagement, (r) => r.impressions), page_views = d3.sum(engagement, (r) => r.page_views);
+      const get_taps = d3.sum(engagement, (r) => r.get_taps);
+      const got = acquiredOf(sales);
+      const preorders = d3.sum(got.filter((r) => r.kind === 'preorder'), (r) => r.units);
+      const acquired = d3.sum(got, (r) => r.units);
+      return [{ impressions, page_views, get_taps, preorders, downloads: acquired - preorders, acquired,
+                view_rate: pct(page_views, impressions), tap_rate: pct(get_taps, page_views) }];
+    },
+  });
+
+  dash.calc('funnel_countries', {
+    title: 'From store to download, by country',
+    description: 'Per country, all days: impressions, page views, taps on Get, pre-orders and downloads.',
+    inputs: ['engagement', 'sales'],
+    fn: (engagement, sales) => {
+      const store = sumBy(engagement, 'country', ['impressions', 'page_views', 'get_taps']);
+      const got = sumBy(acquiredOf(sales), 'country', ['units']);
+      const countries = [...new Set([...store.map((r) => r.country), ...got.map((r) => r.country)])];
+      return countries.map((country) => {
+        const s = store.find((r) => r.country === country) || {};
+        return { country, impressions: s.impressions || 0, page_views: s.page_views || 0, get_taps: s.get_taps || 0,
+                 acquired: (got.find((r) => r.country === country) || {}).units || 0 };
+      }).sort((a, b) => b.acquired - a.acquired || b.page_views - a.page_views || b.impressions - a.impressions);
+    },
+  });
+
+  dash.calc('funnel_sources', {
+    title: 'Where they come from',
+    description: 'Per source (search, browse, other apps, web), all days and countries: impressions, page views and taps, and new downloads (without the pre-orders fulfilled at release) from the Downloads report.',
+    inputs: ['sources', 'downloads'],
+    fn: (sources, downloads) => {
+      const got = sumBy(downloads, 'source', ['new']);
+      const seen = sumBy(sources, 'source', ['impressions', 'page_views', 'get_taps']);
+      const names = [...new Set([...seen.map((r) => r.source), ...got.map((r) => r.source)])];
+      return names.map((source) => ({ impressions: 0, page_views: 0, get_taps: 0, ...seen.find((r) => r.source === source),
+        source, downloads: (got.find((r) => r.source === source) || {}).new || 0 }))
+        .sort((a, b) => b.downloads - a.downloads || b.page_views - a.page_views || b.impressions - a.impressions);
+    },
+  });
+
+  dash.calc('campaign_totals', {
+    title: 'Campaigns',
+    description: "Per campaign (the ct= of an App Store link), all days: page views and new downloads. Apple only shows rows with at least 5 people.",
+    inputs: ['campaigns'],
+    fn: (campaigns) => sumBy(campaigns.filter((r) => r.campaign), 'campaign', ['page_views', 'downloads'])
+      .sort((a, b) => b.downloads - a.downloads || b.page_views - a.page_views),
+  });
+
+  // Each app's latest ratings per country, and how many it gained in the 7 days before that.
+  dash.calc('ratings_now', {
+    title: 'Ratings by country',
+    description: "Per country and app: the ratings and average on the last recorded day, and how many more than 7 days before (empty until the history has 7 days).",
+    inputs: ['ratings'],
+    fn: (ratings) => [...d3.group(ratings, (r) => `${r.country}|${r.app}`).values()].map((rows) => {
+      const sorted = rows.slice().sort((a, b) => d3.ascending(a.day, b.day));
+      const last = sorted[sorted.length - 1];
+      const weekAgo = new Date(new Date(last.day) - 7 * 864e5).toISOString().slice(0, 10);
+      const before = sorted.filter((r) => r.day <= weekAgo).pop();
+      return { country: last.country, app: last.app, self: last.self, count: last.count, average: last.average,
+               week: before ? last.count - before.count : null, day: last.day };
+    }),
+  });
+
+  dash.calc('figures', {
+    title: 'Figures by country',
+    description: 'Per country: tracked terms, how many have the app in the top 200 (and what share they are) and in the top 50, the best rank and its term.',
+    inputs: ['board'],
+    fn: (board) => [...d3.group(board, (r) => r.country)].map(([country, rows]) => {
+      const ranked = rows.filter((r) => r.rank != null).sort((a, b) => a.rank - b.rank);
+      return {
+        country, tracked: rows.length, ranked: ranked.length,
+        top50: ranked.filter((r) => r.rank <= 50).length,
+        share: rows.length ? `${Math.round((ranked.length / rows.length) * 100)}%` : null,
+        best: ranked.length ? ranked[0].rank : null, bestTerm: ranked.length ? ranked[0].term : null,
+      };
+    }),
+  });
+
+  dash.calc('summary', {
+    title: 'Summary',
+    description: 'One sentence per country: for how many tracked terms the app shows up, and where it does best.',
+    inputs: ['figures'],
+    fn: (figures) => figures.map((f) => ({
+      country: f.country,
+      text: f.ranked === 0
+        ? `Not in the top 200 results yet for any of the ${f.tracked} tracked terms.`
+        : `In the top 200 for ${f.ranked} of ${f.tracked} tracked terms; the best is "${f.bestTerm}" at #${f.best}.`,
+    })),
+  });
+
+  const state = { sort: 'rank', dir: 1, term: null };
+  const root = document.querySelector('.ax');
+  // The countries are the ones the ranks were recorded in, each named in English.
+  const regions = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region' }); } catch { return null; } })();
+  const countryCodes = () => { const r = dash.data('ranks'); return r.status === 'ok' ? [...new Set(r.data.map((x) => x.country))].sort() : []; };
+  const country = () => dash.params().country || countryCodes()[0] || 'US';
+  const enc = encodeURIComponent;
+  // The followed app's name: the title on its own rows (self), from whichever table has one.
+  const appName = () => {
+    for (const source of ['ranks', 'ratings', 'reviews']) {
+      const d = dash.data(source);
+      const row = d && d.status === 'ok' ? d.data.find((r) => r.self && r.app) : null;
+      if (row) return row.app;
+    }
+    return null;
+  };
+
+  const countries = root.querySelector('.ax-countries');
+  function drawCountries(c) {
+    const codes = countryCodes();
+    if (codes.join() !== [...countries.querySelectorAll('button')].map((b) => b.dataset.country).join()) {
+      countries.replaceChildren(...codes.map((code) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = (regions && regions.of(code)) || code;
+        b.dataset.country = code;
+        b.addEventListener('click', () => { state.term = null; dash.setParams({ country: code }); });
+        return b;
+      }));
+    }
+    countries.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.country === c)));
+  }
+
+  root.querySelectorAll('.ax-keywords th button').forEach((b) => b.addEventListener('click', () => {
+    const key = b.dataset.sort;
+    state.dir = state.sort === key ? -state.dir : (key === 'popularity' || key === 'demand' || key === 'change' ? -1 : 1);
+    state.sort = key;
+    draw();
+  }));
+
+  root.querySelector('.ax-keywords tbody').addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-term]');
+    if (!row) return;
+    state.term = row.dataset.term;
+    draw();
+  });
+
+  const fail = (el) => { el.replaceChildren(); const d = document.createElement('div'); d.className = 'ax-fail'; d.textContent = 'Failed to load'; el.append(d); };
+
+  function compare(a, b) {
+    const x = a[state.sort], y = b[state.sort];
+    if (x == null && y == null) return d3.ascending(a.term, b.term);
+    if (x == null) return 1;
+    if (y == null) return -1;
+    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * state.dir || d3.ascending(a.term, b.term);
+  }
+
+  function draw() {
+    const c = country();
+    drawCountries(c);
+    const name = appName();
+    root.querySelector('.ax-title').textContent = name ? `${name} ASO` : 'ASO dashboard';
+    document.title = name ? `${name} ASO` : 'ASO dashboard';
+    root.querySelector('[data-role="app-column"]').textContent = name || 'Your app';
+    root.querySelectorAll('.ax-keywords th').forEach((th) => {
+      const key = th.querySelector('button').dataset.sort;
+      th.setAttribute('aria-sort', key === state.sort ? (state.dir > 0 ? 'ascending' : 'descending') : 'none');
+    });
+
+    // Summary and figures: the chosen country's row.
+    const summary = dash.data('summary'), figures = dash.data('figures');
+    const take = root.querySelector('.ax-takeaway');
+    take.setAttribute('data-where', `country=${enc(c)}`);
+    root.querySelectorAll('[data-source="figures"]').forEach((el) => el.setAttribute('data-where', `country=${enc(c)}`));
+    if (summary.status === 'ok' && figures.status === 'ok') {
+      const s = summary.data.find((r) => r.country === c), f = figures.data.find((r) => r.country === c);
+      take.textContent = s ? s.text : '—';
+      take.classList.remove('dash-skeleton');
+      root.querySelectorAll('[data-source="figures"]').forEach((el) => {
+        el.classList.remove('dash-skeleton');
+        const v = f ? f[el.dataset.field] : null;
+        el.textContent = v == null ? '—' : String(v);
+      });
+    }
+
+    // Keywords table.
+    const board = dash.data('board');
+    const tbody = root.querySelector('.ax-keywords tbody');
+    if (board.status === 'error') { tbody.replaceChildren(); }
+    if (board.status === 'ok') {
+      const rows = board.data.filter((r) => r.country === c).sort(compare);
+      if (!state.term || !rows.some((r) => r.term === state.term)) {
+        const ranked = rows.filter((r) => r.rank != null).sort((a, b) => a.rank - b.rank);
+        state.term = (ranked[0] || rows[0] || {}).term || null;
+      }
+      const maxPop = 100;
+      tbody.replaceChildren(...rows.map((r) => {
+        const tr = document.createElement('tr');
+        tr.dataset.key = `${enc(r.country)},${enc(r.term)}`;
+        tr.dataset.term = r.term;
+        tr.setAttribute('aria-selected', String(r.term === state.term));
+        const cell = (text, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text; tr.append(td); return td; };
+        cell(r.term);
+        cell(r.rank == null ? '—' : String(r.rank), r.rank == null ? 'num ax-off' : 'num');
+        const ch = r.change;
+        cell(ch == null ? '' : ch === 0 ? '=' : (ch > 0 ? `+${ch}` : String(ch)), `num ${ch > 0 ? 'ax-up' : ch < 0 ? 'ax-down' : 'ax-off'}`);
+        cell(r.rival || '', 'ax-hide-narrow');
+        cell(r.rivalRank == null ? '' : String(r.rivalRank), 'num ax-hide-narrow');
+        const pop = cell('', '');
+        if (r.popularity == null) { pop.textContent = '—'; pop.className = 'ax-off'; }
+        else {
+          const wrap = document.createElement('span'); wrap.className = 'ax-pop';
+          const bar = document.createElement('i'); bar.style.width = `${(r.popularity / maxPop) * 48}px`;
+          const n = document.createElement('span'); n.textContent = String(r.popularity);
+          wrap.append(bar, n); pop.append(wrap);
+        }
+        cell(r.demand == null ? '—' : String(r.demand), r.demand == null ? 'num ax-off' : 'num');
+        cell(String(r.depth), 'num ax-hide-narrow');
+        return tr;
+      }));
+    }
+
+    drawTrend(c);
+    drawDemand(c);
+    drawVisibility(c);
+    drawFunnel();
+    drawRatings(c);
+    drawTodo();
+  }
+
+  const SOURCES = { 'App Store search': 'Search', 'App Store browse': 'Browse', 'App referrer': 'Other apps',
+                    'Web referrer': 'Websites', 'App Clip': 'App Clip', 'Notification': 'Notifications', 'Unavailable': 'Unknown' };
+
+  function drawFunnel() {
+    const totals = dash.data('funnel_totals');
+    if (totals.status === 'ok' && totals.data[0]) {
+      root.querySelectorAll('#funnel [data-source="funnel_totals"]').forEach((el) => {
+        el.classList.remove('dash-skeleton');
+        const v = totals.data[0][el.dataset.field];
+        el.textContent = v == null ? '—' : String(v);
+      });
+    }
+    const fill = (selector, source, columns) => {
+      const data = dash.data(source);
+      const tbody = root.querySelector(`${selector} tbody`);
+      if (data.status !== 'ok') { tbody.replaceChildren(); return; }
+      tbody.replaceChildren(...data.data.map((r) => {
+        const tr = document.createElement('tr');
+        tr.dataset.key = enc(r[columns[0]]);
+        columns.forEach((c, i) => {
+          const td = document.createElement('td');
+          if (i) td.className = 'num';
+          td.textContent = i ? String(r[c]) : r[c];
+          if (c === 'source') td.title = SOURCES[r[c]] || '';
+          tr.append(td);
+        });
+        return tr;
+      }));
+    };
+    fill('.ax-funnel-countries', 'funnel_countries', ['country', 'impressions', 'page_views', 'get_taps', 'acquired']);
+    fill('.ax-funnel-sources', 'funnel_sources', ['source', 'impressions', 'page_views', 'get_taps', 'downloads']);
+    fill('.ax-funnel-campaigns', 'campaign_totals', ['campaign', 'page_views', 'downloads']);
+
+    const box = root.querySelector('.ax-funnel-chart');
+    const legend = root.querySelector('.ax-funnel-legend');
+    const days = dash.data('funnel_days');
+    if (days.status === 'error') { fail(box); legend.replaceChildren(); return; }
+    if (days.status !== 'ok') { box.replaceChildren(); box.classList.add('dash-skeleton'); return; }
+    box.classList.remove('dash-skeleton');
+    const rows = days.data.map((r) => ({ ...r, date: new Date(r.day) }));
+    if (!rows.length) { box.replaceChildren(); return; }
+    const series = [['impressions', 'Impressions'], ['page_views', 'Page views'], ['get_taps', 'Taps'], ['acquired', 'Pre-orders and downloads']];
+    const width = box.clientWidth || 600, height = 220, m = { top: 12, right: 16, bottom: 28, left: 40 };
+    let [lo, hi] = d3.extent(rows, (r) => r.date);
+    if (+lo === +hi) { lo = d3.utcDay.offset(lo, -1); hi = d3.utcDay.offset(hi, 1); }
+    const x = d3.scaleUtc([lo, hi], [m.left, width - m.right]);
+    const y = d3.scaleLinear([0, Math.max(1, d3.max(rows, (r) => d3.max(series, ([k]) => r[k])))], [height - m.bottom, m.top]).nice();
+    const svg = d3.create('svg').attr('width', '100%').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
+      .attr('aria-label', 'Impressions, page views, taps and pre-orders by day');
+    svg.append('g').selectAll('line').data(y.ticks(4)).join('line')
+      .attr('x1', m.left).attr('x2', width - m.right).attr('y1', y).attr('y2', y).attr('stroke', 'var(--cds-chart-grid)');
+    svg.append('g').selectAll('text').data(y.ticks(4)).join('text')
+      .attr('x', m.left - 8).attr('y', y).attr('dy', '0.32em').attr('text-anchor', 'end')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.format('~s'));
+    svg.append('g').selectAll('text').data(rows.length > 1 ? x.ticks(Math.max(2, Math.floor(width / 110))) : [rows[0].date]).join('text')
+      .attr('x', x).attr('y', height - 8).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.utcFormat('%b %-d'));
+    series.forEach(([key], i) => {
+      svg.append('path').datum(rows).attr('fill', 'none').attr('stroke', dash.colors[i]).attr('stroke-width', 2)
+        .attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round')
+        .attr('d', d3.line().x((r) => x(r.date)).y((r) => y(r[key])));
+      svg.append('g').selectAll('circle').data(rows).join('circle')
+        .attr('cx', (r) => x(r.date)).attr('cy', (r) => y(r[key])).attr('r', rows.length > 30 ? 0 : 3).attr('fill', dash.colors[i]);
+    });
+    const tip = document.createElement('div'); tip.className = 'ax-tip'; tip.hidden = true;
+    svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom)
+      .attr('fill', 'transparent')
+      .on('pointermove', (event) => {
+        const [px] = d3.pointer(event);
+        const r = rows.reduce((a, b) => Math.abs(x(b.date) - px) < Math.abs(x(a.date) - px) ? b : a);
+        tip.replaceChildren();
+        const head = document.createElement('div'); head.className = 'd'; head.textContent = d3.utcFormat('%b %-d, %Y')(r.date); tip.append(head);
+        series.forEach(([key, label], i) => {
+          const line = document.createElement('div');
+          const sw = document.createElement('span'); sw.className = 's'; sw.style.background = dash.colors[i];
+          line.append(sw, document.createTextNode(`${label}: ${r[key]}`)); tip.append(line);
+        });
+        tip.hidden = false;
+        const bw = box.clientWidth, left = Math.min(Math.max(0, (x(r.date) / width) * bw + 12), bw - tip.offsetWidth);
+        tip.style.left = `${left}px`; tip.style.top = '8px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    box.replaceChildren(svg.node(), tip);
+    legend.replaceChildren(...series.map(([, label], i) => {
+      const span = document.createElement('span'); span.style.setProperty('--sw', dash.colors[i]); span.textContent = label; return span;
+    }));
+  }
+
+  function drawRatings(c) {
+    const now = dash.data('ratings_now');
+    const tbody = root.querySelector('.ax-ratings tbody');
+    if (now.status === 'ok') {
+      const rows = now.data.filter((r) => r.country === c).sort((a, b) => (b.self - a.self) || (b.count - a.count));
+      tbody.replaceChildren(...rows.map((r) => {
+        const tr = document.createElement('tr');
+        tr.dataset.key = `${enc(r.country)},${enc(r.app)}`;
+        if (r.self) tr.setAttribute('aria-selected', 'true');
+        [[r.app, ''], [String(r.count), 'num'], [r.count ? String(r.average) : '—', 'num'],
+         [r.week == null ? '—' : (r.week > 0 ? `+${r.week}` : String(r.week)), `num ${r.week > 0 ? 'ax-up' : 'ax-off'}`]]
+          .forEach(([text, cls]) => { const td = document.createElement('td'); td.className = cls; td.textContent = text; tr.append(td); });
+        return tr;
+      }));
+    } else if (now.status === 'error') tbody.replaceChildren();
+    const box = root.querySelector('.ax-reviews');
+    const list = dash.data('reviews');
+    if (list.status === 'error') { fail(box); return; }
+    if (list.status !== 'ok') { box.replaceChildren(); return; }
+    const shown = list.data.filter((r) => r.country === c).sort((a, b) => d3.descending(a.day, b.day) || (b.self - a.self)).slice(0, 20);
+    if (!shown.length) {
+      const p = document.createElement('p'); p.className = 'ax-note';
+      p.textContent = `No reviews in the last 180 days in this country, for ${appName() || 'your app'} or its competitors.`;
+      box.replaceChildren(p); return;
+    }
+    box.replaceChildren(...shown.map((r) => {
+      const item = document.createElement('div'); item.className = `ax-review${r.self ? ' ax-self' : ''}`;
+      const head = document.createElement('div'); head.className = 'ax-review-head';
+      const stars = document.createElement('span'); stars.className = 'ax-stars';
+      stars.textContent = '★'.repeat(r.rating || 0) + '☆'.repeat(5 - (r.rating || 0));
+      stars.setAttribute('aria-label', `${r.rating} out of 5`);
+      const title = document.createElement('b'); title.textContent = r.title || '';
+      const meta = document.createElement('span'); meta.textContent = `${r.app} · ${d3.utcFormat('%b %-d, %Y')(new Date(r.day))}`;
+      head.append(stars, title, meta);
+      const body = document.createElement('p'); body.textContent = r.body || '';
+      item.append(head, body);
+      return item;
+    }));
+  }
+
+  function drawTodo() {
+    const list = root.querySelector('.ax-todo');
+    const period = root.querySelector('[data-role="todo-period"]');
+    const actions = dash.data('actions');
+    if (actions.status === 'error') { fail(list); return; }
+    if (actions.status !== 'ok') { list.replaceChildren(); return; }
+    const first = actions.data[0];
+    period.textContent = first ? `From the data from ${d3.utcFormat('%b %-d')(new Date(first.from))} to ${d3.utcFormat('%b %-d')(new Date(first.to))} (all countries), against the 7 days before. The rules are in asco-kit's code (asco/report.py), not Apple's numbers.` : '';
+    list.replaceChildren(...actions.data.slice().sort((a, b) => a.priority - b.priority).map((a) => {
+      const li = document.createElement('li');
+      li.dataset.priority = String(a.priority);
+      if (a.kind === 'none') li.className = 'ax-quiet';
+      li.textContent = a.text;
+      return li;
+    }));
+  }
+
+  function drawVisibility(c) {
+    const box = root.querySelector('#visibility .ax-chart');
+    const tbody = root.querySelector('.ax-changes tbody');
+    const empty = root.querySelector('.ax-changes-empty');
+    const vis = dash.data('visibility'), ch = dash.data('changes');
+    if (vis.status === 'error') { fail(box); }
+    else if (vis.status !== 'ok') { box.replaceChildren(); box.classList.add('dash-skeleton'); }
+    if (ch.status === 'ok') {
+      const rows = ch.data.filter((r) => r.country === c).sort((a, b) => d3.descending(a.day, b.day));
+      empty.hidden = rows.length > 0;
+      tbody.closest('.ax-changes-box').hidden = rows.length === 0;
+      tbody.replaceChildren(...rows.map((r) => {
+        const tr = document.createElement('tr');
+        tr.dataset.key = [r.day, r.app, r.scope].map(enc).join(',');
+        if (r.kind === 'start') tr.className = 'ax-off';
+        for (const [text, cls] of [[r.day, ''], [r.app, ''], [r.scope, 'ax-hide-narrow'], [r.what, '']]) {
+          const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text || ''; tr.append(td);
+        }
+        return tr;
+      }));
+    }
+    if (vis.status !== 'ok') return;
+    box.classList.remove('dash-skeleton');
+    const points = vis.data.filter((r) => r.country === c).map((r) => ({ ...r, date: new Date(r.day) })).sort((a, b) => a.date - b.date);
+    // Lines only for real changes: where a listing's history starts is in the table, not on the chart.
+    const marks = ch.status === 'ok' ? ch.data.filter((r) => r.country === c && r.kind === 'change').map((r) => ({ ...r, date: new Date(r.day) })) : [];
+    if (!points.length) { box.replaceChildren(); return; }
+
+    const width = box.clientWidth || 600, height = 220;
+    const m = { top: 12, right: 16, bottom: 28, left: 40 };
+    const dates = points.map((p) => p.date).concat(marks.map((r) => r.date));
+    let [lo, hi] = d3.extent(dates);
+    if (+lo === +hi) { lo = d3.utcDay.offset(lo, -1); hi = d3.utcDay.offset(hi, 1); }
+    const x = d3.scaleUtc([lo, hi], [m.left, width - m.right]);
+    const top = Math.max(1, d3.max(points, (p) => p.score) * 1.2);
+    const y = d3.scaleLinear([0, top], [height - m.bottom, m.top]).nice();
+
+    const svg = d3.create('svg').attr('width', '100%').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
+      .attr('aria-label', 'Visibility over time');
+    const yTicks = y.ticks(4);
+    svg.append('g').selectAll('line').data(yTicks).join('line')
+      .attr('x1', m.left).attr('x2', width - m.right).attr('y1', y).attr('y2', y)
+      .attr('stroke', 'var(--cds-chart-grid)').attr('stroke-width', 1);
+    svg.append('g').selectAll('text').data(yTicks).join('text')
+      .attr('x', m.left - 8).attr('y', y).attr('dy', '0.32em').attr('text-anchor', 'end')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.format('~g'));
+    const xTicks = points.length > 1 ? x.ticks(Math.max(2, Math.floor(width / 110))) : [points[0].date];
+    svg.append('g').selectAll('text').data(xTicks).join('text')
+      .attr('x', x).attr('y', height - 8).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.utcFormat('%b %-d'));
+    svg.append('g').selectAll('line').data(marks).join('line')
+      .attr('x1', (r) => x(r.date)).attr('x2', (r) => x(r.date)).attr('y1', m.top).attr('y2', height - m.bottom)
+      .attr('stroke', (r) => r.self ? 'var(--cds-chart-reference)' : 'var(--cds-chart-muted)')
+      .attr('stroke-width', (r) => r.self ? 1.5 : 1).attr('stroke-dasharray', (r) => r.self ? null : '3 3');
+    svg.append('path').datum(points).attr('fill', 'none').attr('stroke', dash.colors[0]).attr('stroke-width', 2)
+      .attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round')
+      .attr('d', d3.line().x((p) => x(p.date)).y((p) => y(p.score)));
+    svg.append('g').selectAll('circle').data(points).join('circle')
+      .attr('cx', (p) => x(p.date)).attr('cy', (p) => y(p.score)).attr('r', points.length > 30 ? 0 : 3).attr('fill', dash.colors[0]);
+    const last = points[points.length - 1];
+    svg.append('circle').attr('cx', x(last.date)).attr('cy', y(last.score)).attr('r', 4).attr('fill', dash.colors[0]);
+
+    const tip = document.createElement('div'); tip.className = 'ax-tip'; tip.hidden = true;
+    svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom)
+      .attr('fill', 'transparent')
+      .on('pointermove', (event) => {
+        const [px] = d3.pointer(event);
+        const p = points.reduce((a, b) => Math.abs(x(b.date) - px) < Math.abs(x(a.date) - px) ? b : a);
+        tip.replaceChildren();
+        const head = document.createElement('div'); head.className = 'd'; head.textContent = d3.utcFormat('%b %-d, %Y')(p.date);
+        const val = document.createElement('div'); val.textContent = `Visibility ${d3.format('.2f')(p.score)} over ${p.terms} terms`;
+        tip.append(head, val);
+        marks.filter((r) => r.day === p.day).forEach((r) => {
+          const line = document.createElement('div'); line.textContent = `${r.app}: ${r.what}`; tip.append(line);
+        });
+        tip.hidden = false;
+        const bw = box.clientWidth, left = Math.min(Math.max(0, (x(p.date) / width) * bw + 12), bw - tip.offsetWidth);
+        tip.style.left = `${left}px`; tip.style.top = '8px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+    box.replaceChildren(svg.node(), tip);
+  }
+
+  function drawDemand(c) {
+    const box = root.querySelector('[data-source="weekly"]');
+    const title = root.querySelector('[data-role="demand-title"]');
+    const note = root.querySelector('[data-role="demand-note"]');
+    const weekly = dash.data('weekly');
+    if (weekly.status === 'error') { fail(box); return; }
+    if (weekly.status !== 'ok') { box.replaceChildren(); box.classList.add('dash-skeleton'); return; }
+    box.classList.remove('dash-skeleton');
+    const term = state.term;
+    title.textContent = term ? `Popularity of "${term}" over the last year` : 'Popularity over the last year';
+    const all = weekly.data.filter((r) => r.country === c);
+    const weeks = [...new Set(all.map((r) => r.week))].sort().map((w) => new Date(w));
+    const rows = all.filter((r) => r.term === term).sort((a, b) => d3.ascending(a.week, b.week));
+    note.textContent = rows.length
+      ? `Apple Ads popularity (1–100) week by week. Where the line breaks, Apple didn't list the term that week: it was below the threshold, not at zero.`
+      : `Apple Ads didn't list "${term}" in any week of the last year in this country: searches are below the threshold above which Apple lists a term.`;
+    if (!rows.length || !weeks.length) { box.replaceChildren(); return; }
+
+    const width = box.clientWidth || 600, height = 220;
+    const m = { top: 12, right: 16, bottom: 28, left: 32 };
+    const x = d3.scaleUtc(d3.extent(weeks), [m.left, width - m.right]);
+    const y = d3.scaleLinear([0, 100], [height - m.bottom, m.top]);
+    const byWeek = new Map(rows.map((r) => [r.week, r.popularity]));
+    const series = weeks.map((w) => ({ week: w, value: byWeek.get(d3.utcFormat('%Y-%m-%d')(w)) ?? null }));
+
+    const svg = d3.create('svg').attr('width', '100%').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
+      .attr('aria-label', title.textContent);
+    const yTicks = [0, 25, 50, 75, 100];
+    svg.append('g').selectAll('line').data(yTicks).join('line')
+      .attr('x1', m.left).attr('x2', width - m.right).attr('y1', y).attr('y2', y)
+      .attr('stroke', 'var(--cds-chart-grid)').attr('stroke-width', 1);
+    svg.append('g').selectAll('text').data(yTicks).join('text')
+      .attr('x', m.left - 8).attr('y', y).attr('dy', '0.32em').attr('text-anchor', 'end')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text((t) => t);
+    svg.append('g').selectAll('text').data(x.ticks(Math.max(2, Math.floor(width / 90)))).join('text')
+      .attr('x', x).attr('y', height - 8).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.utcFormat('%b %y'));
+
+    const id = `ax-fade-${c}`;
+    const grad = svg.append('defs').append('linearGradient').attr('id', id).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+    [[0, .26], [.25, .16], [.5, .08], [.75, .03], [1, 0]].forEach(([o, a]) =>
+      grad.append('stop').attr('offset', o).attr('style', `stop-color: ${dash.colors[0]}; stop-opacity: ${a}`));
+    const defined = (d) => d.value != null;
+    svg.append('path').datum(series).attr('fill', `url(#${id})`)
+      .attr('d', d3.area().defined(defined).x((d) => x(d.week)).y0(y(0)).y1((d) => y(d.value)));
+    svg.append('path').datum(series).attr('fill', 'none').attr('stroke', dash.colors[0]).attr('stroke-width', 2)
+      .attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round')
+      .attr('d', d3.line().defined(defined).x((d) => x(d.week)).y((d) => y(d.value)));
+    // Weeks standing alone between gaps show as dots, or the line would hide them.
+    svg.append('g').selectAll('circle').data(series.filter((d, i) => defined(d) && !(series[i - 1] && defined(series[i - 1])) && !(series[i + 1] && defined(series[i + 1]))))
+      .join('circle').attr('cx', (d) => x(d.week)).attr('cy', (d) => y(d.value)).attr('r', 2.5).attr('fill', dash.colors[0]);
+    const last = [...series].reverse().find(defined);
+    if (last) {
+      svg.append('circle').attr('cx', x(last.week)).attr('cy', y(last.value)).attr('r', 4).attr('fill', dash.colors[0]);
+    }
+
+    const tip = document.createElement('div'); tip.className = 'ax-tip'; tip.hidden = true;
+    const hover = svg.append('circle').attr('r', 4).attr('fill', dash.colors[0]).attr('visibility', 'hidden');
+    svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom)
+      .attr('fill', 'transparent')
+      .on('pointermove', (event) => {
+        const [px] = d3.pointer(event);
+        const d = series.reduce((a, b) => Math.abs(x(b.week) - px) < Math.abs(x(a.week) - px) ? b : a);
+        tip.replaceChildren();
+        const head = document.createElement('div'); head.className = 'd'; head.textContent = `Week of ${d3.utcFormat('%b %-d, %Y')(d.week)}`;
+        const val = document.createElement('div'); val.textContent = d.value == null ? "Below Apple's threshold" : `Popularity ${d.value}`;
+        tip.append(head, val);
+        tip.hidden = false;
+        hover.attr('visibility', d.value == null ? 'hidden' : 'visible').attr('cx', x(d.week)).attr('cy', d.value == null ? 0 : y(d.value));
+        const bw = box.clientWidth, left = Math.min(Math.max(0, (x(d.week) / width) * bw + 12), bw - tip.offsetWidth);
+        tip.style.left = `${left}px`; tip.style.top = '8px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; hover.attr('visibility', 'hidden'); });
+    box.replaceChildren(svg.node(), tip);
+  }
+
+  function drawTrend(c) {
+    const box = root.querySelector('#trend .ax-chart');
+    const legend = root.querySelector('#trend .ax-legend');
+    const title = root.querySelector('[data-role="trend-title"]');
+    const note = root.querySelector('[data-role="trend-note"]');
+    const ranks = dash.data('ranks');
+    if (ranks.status === 'error') { fail(box); legend.replaceChildren(); return; }
+    if (ranks.status !== 'ok') { box.replaceChildren(); box.classList.add('dash-skeleton'); return; }
+    box.classList.remove('dash-skeleton');
+    const term = state.term;
+    title.textContent = term ? `Trend of "${term}"` : 'Trend';
+    const rows = ranks.data.filter((r) => r.country === c && r.term === term);
+    const days = [...new Set(rows.map((r) => r.day))].sort().map((d) => new Date(d));
+    const depth = d3.max(rows, (r) => r.depth) || 200;
+    note.textContent = days.length < 2
+      ? `Rank in the results, 1 at the top. The history starts on ${d3.utcFormat('%b %-d')(days[0] || new Date())}: the line shows from the second day. Beyond the top ${depth} results there's no point.`
+      : `Rank in the results, 1 at the top. Beyond the top ${depth} results the line breaks.`;
+
+    const apps = d3.groups(rows, (r) => r.app).sort((a, b) => (b[1][0].self - a[1][0].self) || a[0].localeCompare(b[0]));
+    const colorOf = (i, self) => self ? dash.colors[0] : (dash.colors[i] || 'var(--cds-chart-muted)');
+
+    const width = box.clientWidth || 600, height = 260;
+    const m = { top: 12, right: 16, bottom: 28, left: 40 };
+    const x = days.length > 1
+      ? d3.scaleUtc(d3.extent(days), [m.left, width - m.right])
+      : d3.scaleUtc([d3.utcDay.offset(days[0] || new Date(), -1), d3.utcDay.offset(days[0] || new Date(), 1)], [m.left, width - m.right]);
+    const y = d3.scaleLinear([1, depth], [m.top, height - m.bottom]);
+
+    const svg = d3.create('svg').attr('width', '100%').attr('viewBox', `0 0 ${width} ${height}`).attr('role', 'img')
+      .attr('aria-label', title.textContent);
+    const yTicks = [1, 50, 100, 150, 200].filter((t) => t <= depth);
+    svg.append('g').selectAll('line').data(yTicks).join('line')
+      .attr('x1', m.left).attr('x2', width - m.right).attr('y1', y).attr('y2', y)
+      .attr('stroke', 'var(--cds-chart-grid)').attr('stroke-width', 1);
+    svg.append('g').selectAll('text').data(yTicks).join('text')
+      .attr('x', m.left - 8).attr('y', y).attr('dy', '0.32em').attr('text-anchor', 'end')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text((t) => t);
+    const xTicks = days.length > 1 ? x.ticks(Math.max(2, Math.floor(width / 110))) : days;
+    svg.append('g').selectAll('text').data(xTicks).join('text')
+      .attr('x', x).attr('y', height - 8).attr('text-anchor', 'middle')
+      .attr('fill', 'var(--color-fg-muted)').style('font-size', 'var(--cds-font-size-caption)').text(d3.utcFormat('%b %-d'));
+
+    const line = d3.line().defined((r) => r.rank != null).x((r) => x(new Date(r.day))).y((r) => y(r.rank));
+    apps.forEach(([app, series], i) => {
+      const self = series[0].self;
+      const color = colorOf(i, self);
+      const sorted = series.slice().sort((a, b) => d3.ascending(a.day, b.day));
+      svg.append('path').datum(sorted).attr('fill', 'none').attr('stroke', color)
+        .attr('stroke-width', self ? 2.5 : 1.5).attr('stroke-linecap', 'round').attr('stroke-linejoin', 'round')
+        .attr('opacity', self ? 1 : 0.7).attr('d', line);
+      svg.append('g').selectAll('circle').data(sorted.filter((r) => r.rank != null)).join('circle')
+        .attr('cx', (r) => x(new Date(r.day))).attr('cy', (r) => y(r.rank)).attr('r', self ? 4 : 3).attr('fill', color);
+    });
+
+    // Tooltip: the nearest day, every app's place that day.
+    const tip = document.createElement('div'); tip.className = 'ax-tip'; tip.hidden = true;
+    svg.append('rect').attr('x', m.left).attr('y', m.top).attr('width', width - m.left - m.right).attr('height', height - m.top - m.bottom)
+      .attr('fill', 'transparent')
+      .on('pointermove', (event) => {
+        if (!days.length) return;
+        const [px] = d3.pointer(event);
+        const day = days.reduce((a, b) => Math.abs(x(b) - px) < Math.abs(x(a) - px) ? b : a);
+        const key = d3.utcFormat('%Y-%m-%d')(day);
+        tip.replaceChildren();
+        const head = document.createElement('div'); head.className = 'd'; head.textContent = d3.utcFormat('%b %-d, %Y')(day); tip.append(head);
+        apps.forEach(([app, series], i) => {
+          const r = series.find((s) => s.day === key);
+          const line = document.createElement('div');
+          const sw = document.createElement('span'); sw.className = 's'; sw.style.background = colorOf(i, series[0].self);
+          line.append(sw, document.createTextNode(`${app}: ${r && r.rank != null ? '#' + r.rank : 'beyond ' + (r ? r.depth : depth)}`));
+          tip.append(line);
+        });
+        tip.hidden = false;
+        const bw = box.clientWidth, left = Math.min(Math.max(0, (x(day) / width) * bw + 12), bw - tip.offsetWidth);
+        tip.style.left = `${left}px`; tip.style.top = '8px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; });
+
+    box.replaceChildren(svg.node(), tip);
+    legend.replaceChildren(...apps.map(([app, series], i) => {
+      const s = document.createElement('span');
+      s.style.setProperty('--sw', colorOf(i, series[0].self));
+      const last = series.slice().sort((a, b) => d3.ascending(a.day, b.day)).pop();
+      s.textContent = `${app}: ${last.rank != null ? '#' + last.rank : 'beyond ' + last.depth}`;
+      return s;
+    }));
+  }
+
+  dash.onData(draw);
+</script>

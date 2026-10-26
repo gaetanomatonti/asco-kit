@@ -1,0 +1,183 @@
+import unittest
+import urllib.parse
+
+from asco import appstore, asc, check, config, history
+from support import Answer, Home, Opener, fixture
+
+ACME = 9876543210
+
+
+class Ranks(unittest.TestCase):
+    def setUp(self):
+        self.opener = Opener(lambda request: Answer(200, fixture("itunes-search-sourdough-it.json")))
+        self.store = appstore.Store(self.opener)
+
+    def test_rank_is_the_place_in_the_search_results(self):
+        ranking = self.store.rank(ACME, "sourdough", "it")
+        self.assertEqual((ranking["rank"], ranking["of"], ranking["country"]), (140, 192, "IT"))
+        self.assertEqual(ranking["top"][0], "Basil - Digital Sourdough")
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.opener.requests[0]["url"]).query))
+        self.assertEqual(query, {"term": "sourdough", "country": "it", "entity": "software", "limit": "200"})
+
+    def test_an_app_past_the_results_has_no_rank(self):
+        self.assertIsNone(self.store.rank(1, "sourdough", "IT")["rank"])
+
+    def test_waits_when_apple_slows_it_down(self):
+        replies = [Answer(403, {}), Answer(503, {}), Answer(200, fixture("itunes-search-sourdough-it.json"))]
+        slept = []
+        store = appstore.Store(Opener(lambda request: replies.pop(0)), sleep=slept.append)
+        self.assertEqual(store.rank(ACME, "sourdough", "IT")["rank"], 140)
+        self.assertEqual(slept, [30, 60])
+
+    def test_gives_up_after_three_tries(self):
+        store = appstore.Store(Opener(lambda request: Answer(403, {})), sleep=lambda seconds: None)
+        with self.assertRaisesRegex(RuntimeError, "403"):
+            store.search("sourdough", "IT")
+
+    def test_reuses_a_search(self):
+        results = self.store.search("sourdough", "IT")
+        self.store.rank(ACME, "sourdough", "IT", results)
+        self.assertEqual(len(self.opener.requests), 1)
+
+
+class Listing(Home):
+    """App Store Connect shaped like Acme's on 2026-10-22: 1.0.0 live, 1.1.0 being prepared."""
+
+    def setUp(self):
+        super().setUp()
+        self.failures = 0
+
+        def answer(request):
+            path = urllib.parse.urlsplit(request["url"]).path
+            if path.endswith("/appStoreVersions"):
+                return Answer(200, {"data": [
+                    {"id": "v110", "attributes": {"versionString": "1.1.0", "appStoreState": "PREPARE_FOR_SUBMISSION",
+                                                  "appVersionState": "PREPARE_FOR_SUBMISSION"}},
+                    {"id": "v100", "attributes": {"versionString": "1.0.0", "appStoreState": "READY_FOR_SALE",
+                                                  "appVersionState": "READY_FOR_DISTRIBUTION"}}]})
+            if path.endswith("/appInfos"):
+                if self.failures:
+                    self.failures -= 1
+                    return Answer(500, {"errors": [{"title": "An unexpected error occurred."}]})
+                return Answer(200, {"data": [
+                    {"id": "live", "attributes": {"state": "READY_FOR_DISTRIBUTION", "appStoreState": "READY_FOR_SALE"}},
+                    {"id": "next", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}}]})
+            if path.endswith("/appInfoLocalizations"):
+                name = "Acme: Visual Recipes" if "/live/" in path else "Acme: Sourdough"
+                return Answer(200, {"data": [{"attributes": {"locale": "it", "name": name, "subtitle": "Cucina"}}]})
+            if path.endswith("/appStoreVersionLocalizations"):
+                return Answer(200, {"data": [{"attributes": {"locale": "it", "keywords": "a,b" if "v100" in path else "c"}},
+                                             {"attributes": {"locale": "en-US", "keywords": "x"}}]})
+            if path.endswith(f"/apps/{ACME}"):
+                return Answer(200, {"data": {"id": str(ACME), "attributes": {"primaryLocale": "en-US"}}})
+            raise AssertionError(path)
+
+        self.opener = Opener(answer)
+        self.connect = asc.Connect({"key_id": "k", "issuer_id": "i", "private_key": self.key}, self.opener,
+                                   sleep=lambda seconds: None)
+
+    def test_newest_is_the_version_being_prepared(self):
+        listing = self.connect.listing(ACME)
+        self.assertEqual((listing["version"], listing["locales"]["it"]["name"], listing["locales"]["it"]["keywords"]),
+                         ("1.1.0", "Acme: Sourdough", "c"))
+        # A locale only the version has: its keywords, and no name to report.
+        self.assertEqual(listing["locales"]["en-US"]["keywords"], "x")
+        self.assertNotIn("name", listing["locales"]["en-US"])
+
+    def test_live_is_what_people_see(self):
+        listing = self.connect.listing(ACME, "live")
+        self.assertEqual((listing["version"], listing["locales"]["it"]["name"], listing["locales"]["it"]["keywords"]),
+                         ("1.0.0", "Acme: Visual Recipes", "a,b"))
+        self.assertEqual(listing["primaryLocale"], "en-US")
+
+    def test_only_reads_and_tries_a_500_again(self):
+        self.failures = 2
+        self.connect.listing(ACME)
+        self.assertEqual({r["method"] for r in self.opener.requests}, {"GET"})
+
+
+class Checks(unittest.TestCase):
+    def test_limits_and_commas_are_problems(self):
+        result = check.check(name="x" * 31, keywords="a, b")
+        self.assertEqual(result["problems"], ["name is 31 characters, the limit is 30",
+                                              "keywords: no spaces around commas (each one is a character lost)"])
+
+    def test_words_already_indexed_or_repeated_are_warnings(self):
+        result = check.check(name="Acme: Visual Recipes", subtitle="Plate Recipes & Topping Maker",
+                             keywords="sourdough,plate salad,salad,free,dessert")
+        self.assertEqual(result["problems"], [])
+        self.assertIn("keywords: 'plate' is already in the name or subtitle", result["warnings"])
+        self.assertIn("keywords: 'salad' is repeated", result["warnings"])
+        self.assertIn("keywords: 'free' adds nothing (or isn't allowed)", result["warnings"])
+        self.assertIn("keywords: 60 characters unused", result["warnings"])
+
+    def test_counts_characters_not_bytes(self):
+        self.assertEqual(check.check(subtitle="Cucina è più")["length"]["subtitle"], 12)
+
+
+class Settings(Home):
+    def test_apps_keywords_per_country_or_for_all(self):
+        self.write("apps.toml", """
+[acme]
+id = 9876543210
+account = "team"
+countries = ["it", "US"]
+genre = "LIFESTYLE"
+competitors = [1, 2]
+[acme.keywords]
+IT = ["cucina"]
+US = ["recipes"]
+
+[other]
+id = 42
+keywords = ["one", "two"]
+""")
+        acme = config.app("acme")
+        self.assertEqual((acme.countries, acme.keywords("it"), acme.keywords("US"), acme.competitors),
+                         (["IT", "US"], ["cucina"], ["recipes"], [1, 2]))
+        self.assertEqual(config.app("42").keywords("IT"), ["one", "two"])
+        self.assertEqual(config.app(str(ACME)).name, "acme")
+        self.assertEqual(config.app("123").id, 123)  # any public app, without settings
+        with self.assertRaisesRegex(RuntimeError, "No app 'nope'.*known: acme, other"):
+            config.app("nope")
+
+    def test_a_wrong_genre_is_refused(self):
+        self.write("apps.toml", '[a]\nid = 1\ngenre = "Lifestyle"\n')
+        with self.assertRaisesRegex(RuntimeError, "genre Lifestyle isn't one of"):
+            config.apps()
+
+    def test_accounts_are_checked_field_by_field(self):
+        self.write("accounts.toml", f'[team.ads]\nclient_id = "c"\nteam_id = "t"\nkey_id = "k"\nprivate_key = "{self.key}"\n')
+        with self.assertRaisesRegex(RuntimeError, r"\[team.ads\] lacks account_id"):
+            config.account("team", "ads")
+        self.write("accounts.toml", '[team.developer]\nkey_id = "k"\nissuer_id = "i"\nprivate_key = "/nowhere.p8"\n')
+        with self.assertRaisesRegex(RuntimeError, "/nowhere.p8 doesn't exist"):
+            config.account("team", "developer")
+
+    def test_the_only_ads_account_is_the_default(self):
+        self.write("accounts.toml", f'[team.ads]\nclient_id = "c"\nteam_id = "t"\nkey_id = "k"\nprivate_key = "{self.key}"\naccount_id = 1\n'
+                                    '[other.developer]\nkey_id = "k"\n')
+        self.assertEqual(config.ads_account_for()["name"], "team")
+
+
+class History(Home):
+    def test_one_rank_per_day_the_last_wins(self):
+        database = history.connect()
+        history.save_rank(database, 1, {"term": "Cucina", "country": "IT", "rank": 40, "of": 200}, "2026-10-21")
+        history.save_rank(database, 1, {"term": "cucina", "country": "IT", "rank": 30, "of": 200}, "2026-10-21")
+        history.save_rank(database, 1, {"term": "cucina", "country": "IT", "rank": None, "of": 168}, "2026-10-20")
+        history.save_rank(database, 2, {"term": "cucina", "country": "IT", "rank": 1, "of": 200}, "2026-10-21")
+        rows = history.ranks(database, 1, days=10_000)
+        self.assertEqual([(r["day"], r["rank"]) for r in rows], [("2026-10-20", None), ("2026-10-21", 30)])
+
+    def test_popularity_per_period(self):
+        database = history.connect()
+        for row in fixture("ads-popularity.json")["result"]["rows"]:
+            history.save_popularity(database, row, "WEEKLY_SUN_SAT")
+        rows = history.popularity(database, ["Cucina"], "it")
+        self.assertEqual([(r["term"], r["period"], r["popularity"], r["tier"], r["rank_in_genre"]) for r in rows],
+                         [("cucina", "2026-10-11", 52, 3, 379)])
+
+
+if __name__ == "__main__":
+    unittest.main()

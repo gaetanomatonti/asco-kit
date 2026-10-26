@@ -1,0 +1,188 @@
+# asco-kit
+
+**App Store Connect & Optimization** for any iOS app, from the command line: keyword rankings per
+country, Apple Ads search term popularity, competitors, and the listing texts on App Store Connect. (Versions,
+sales and search are read for iOS: a macOS-only app isn't covered.)
+A Claude Code skill (`skill/asco`) teaches agents to use it.
+
+macOS, Python 3.11+ (standard library only), Xcode's Swift for the signer. It reads, except what a person
+approves, always with `--apply` and a key that asks for Touch ID on every use: a listing's texts per locale
+(`asco listing apply`), an answer to a review (`asco reply`), a TestFlight build's What to Test and its groups of
+testers (`asco testflight notes|send`). It never changes a campaign, a budget, a price or an App Store submission.
+
+## Install
+
+You need a Mac with Python 3.11 or later and Xcode's command line tools (`xcode-select --install`, for the
+signer's Swift). Then:
+
+    git clone https://github.com/<you>/asco-kit.git ~/Developer/asco-kit
+    cd ~/Developer/asco-kit
+    ./install.sh
+
+`install.sh`:
+1. builds `bin/asco-signer` and signs it with your Apple Development identity when you have one (as
+   `$ASCO_SIGNER_ID`, `asco-kit.signer` by default: keep it the same once a key is imported, or the keychain asks
+   again);
+2. links `bin/asco` into `~/.local/bin` (add that folder to `PATH` if it says so) and the skill into
+   `~/.claude/skills/asco`;
+3. runs `asco doctor`, which says what to set up next: keys (below), the apps to follow, the daily job.
+
+A `git pull` and `./install.sh` again update all three. Nothing is installed elsewhere: settings and history live
+in `~/.config/asco`.
+
+## With AI agents
+
+`skill/asco/SKILL.md` is a [Claude Code skill](https://docs.claude.com/en/docs/claude-code/skills): it teaches an
+agent the commands, how to read the data honestly (ranks, popularity, demand are different scales), how to propose
+a listing and the rule that nothing is written to App Store Connect without the person's approval and Touch ID.
+`install.sh` links it into `~/.claude/skills/asco`, so Claude Code has it in every project: ask "where does my app
+rank for …", "propose keywords for Italy", "draft What to Test for the latest build" and it uses `asco`.
+
+Other agents can read the same file as instructions, and every command prints JSON with `--json`.
+
+## In your own project
+
+asco-kit isn't a library to add to an app's code: it runs from the command line against App Store Connect and the
+App Store, and keeps its settings in `~/.config/asco`, shared by all your projects. To use it while you work on an
+app:
+
+- follow the app once (`asco app add …`, below) and open Claude Code in the app's repository: the skill is already
+  there, and for TestFlight it reads the repository's commits to draft What to Test;
+- to keep a project's settings and history apart (another team, a client), set `ASCO_HOME` to a folder of its own
+  (`export ASCO_HOME=~/clients/acme/asco`) before running `asco`;
+- to give a repository its own copy of the skill (pinned, or for teammates), copy `skill/asco` into its
+  `.claude/skills/asco`; the `asco` command still has to be installed on each Mac.
+
+Several sessions can work at once, one per app: the history (SQLite in WAL mode) and the settings files are safe to
+share, and the skill settles which app it's working on (the repository's bundle ID, or it asks). Searches share
+Apple's limit of about 20 a minute, so two `asco track` runs at once only go slower.
+
+## Keys: no private key in a file
+
+- **Apple Ads:** the key is made inside the Mac's Secure Enclave and never leaves it. `keys/<name>.se`
+  is the enclave's encrypted handle, useless on any other Mac. A new Mac means a new key: run
+  `setup-ads-key` there and upload its public key.
+- **App Store Connect:** the `.p8` Apple lets you download is imported into the login keychain as
+  non-extractable (`asco-kit: <account>-<role>`). From then on it signs but can't be exported. Delete the
+  downloaded file afterwards (`--delete-p8`).
+- **Signing:** `bin/asco-signer` (`signer/asco-signer.swift`) does the signing. `install.sh` signs it with
+  your Apple Development identity, so its identity stays the same across builds and the keychain keeps
+  trusting it without prompts.
+- **Access tokens:** they stay in memory.
+- **Limit:** any process running as you can ask the signer to sign. Nothing can take the keys away.
+
+## Settings
+
+`~/.config/asco/` (or `$ASCO_HOME`): `apps.toml` (what to follow), `accounts.toml` (IDs and key
+references), `keys/` (Secure Enclave handles), `data.sqlite` (history). The format is in `asco/config.py`.
+
+App Store Connect: **one team key per role**, each in the `accounts.toml` section named after it.
+`asco setup-asc <account> --role <role> --key-id … --issuer-id … --p8 ~/Downloads/AuthKey_….p8 --delete-p8`
+
+| `--role` | Section | What for | How it signs |
+|---|---|---|---|
+| `developer` | `[<account>.developer]` | listing texts, the morning's snapshots | keychain, without asking (unattended) |
+| `app-manager` | `[<account>.app_manager]` | writing an approved listing, answers to reviews, TestFlight notes and groups | Secure Enclave, Touch ID on every signature |
+| `sales-and-reports` | `[<account>.sales_and_reports]` | pre-orders, downloads, Analytics (needs `--vendor-number`, from Payments and Financial Reports) | keychain, without asking (unattended) |
+
+An **Admin** key is never kept. Analytics reports (impressions, page views) need a one-time request that only an
+Admin key can make: `asco reports status <app>` says if it's there; if not,
+`asco reports request <app> --key-id … --issuer-id … --p8 <temporary Admin .p8> --delete-p8`, then revoke that key.
+From then on `asco analytics <app>` and every morning's `track` read them with the Sales and Reports key.
+
+Public data (ranks, search, competitors) needs no setup.
+
+## Following an app
+
+    asco app add myapp 1234567890 --country IT,US
+    asco keywords add myapp sourdough dessert
+    asco keywords add myapp cucina --country IT
+    asco competitors add myapp 1234567891
+    asco backfill myapp
+
+To look for better keywords, `asco keywords suggest myapp --country IT` scores candidates (Apple Ads
+terms around the listing's words, competitors' names, words from reviews) by popularity over
+difficulty, drops searches for other apps' names, and shows which current words earn nothing and
+which better ones the listing lacks. It proposes; the choice of words stays a person's.
+
+Apple Ads lists popularity only for each category's top terms. For the others, `asco demand batchcooking
+--country IT` estimates it from the App Store's autocomplete (how few letters bring the term up, and how high);
+`track` does it weekly for the app's terms Apple doesn't list.
+
+`asco locales myapp` shows which listing languages each country's App Store searches (Apple's table)
+and which the app fills, as App Store Connect has them: an empty one is more room for keywords in that country,
+and where the default language is empty the app's primary language is shown instead.
+
+`asco report myapp` judges the last week with rules of thumb (`asco/report.py`'s `THRESHOLDS`). An app can set its
+own in `apps.toml`:
+
+    [myapp.report]
+    min_impressions = 500
+    low_page_conversion = 0.1
+
+`asco app add` checks the ID on the App Store in each country and takes Apple Ads' genre from the app's
+category (`--genre` when there's no clear one). The commands rewrite `apps.toml`, which stays readable
+and editable by hand. `asco doctor` says what's left to set up.
+
+## Every day
+
+    asco schedule install --at 09:30
+
+A launchd job (`~/Library/LaunchAgents/local.asco-kit.track.plist`) runs `asco track --all` every day, and
+runs it on waking if the Mac slept through the time (a Mac switched off misses that day: ranks have no
+past to read back). Popularity does: `asco backfill <app>` reads the year Apple Ads keeps, in one request. The log is in `logs/track.log`. To check it:
+`asco schedule status`. To stop it: `asco schedule remove`.
+
+## Answering reviews
+
+    asco reviews myapp --unanswered
+    asco reply myapp asc:<id> "Thank you! It's fixed in 1.1."
+    asco reply myapp asc:<id> "…" --apply
+
+Without `--apply` it only shows what it would send. With it, the App Manager key signs (Touch ID) a
+client that can send that one kind of request and nothing else, not even the listing.
+
+## TestFlight
+
+    asco testflight builds myapp
+    asco testflight show myapp 496
+    asco testflight notes myapp 496 "Try the new toppings…" --locale en-US
+    asco testflight notes myapp 496 - --locale de-DE --apply < what-to-test.txt
+    asco testflight groups myapp
+    asco testflight send myapp 496 --group Friends,Press --apply
+
+`builds` and `show` read with the Developer key: version, build number, processing and TestFlight states, What to
+Test per locale, the groups that have it (`show` also names the build before, for what changed since). `notes`
+sets What to Test in one or more locales (one text per language), `send` adds the build to groups. Both print what
+they would do; `--apply` does it with the App Manager key, through a client that can send only those requests.
+An internal group with access to every build already gets it. The first time a build goes to an external group,
+`send` submits it for Beta App Review, which wants What to Test first: external testers get it once Apple approves.
+
+## Dashboards
+
+`dashboards/index.html` is a Claude dashboard (Dashboard artifact) over an app's history: rankings, visibility,
+listing changes, the funnel from impressions to downloads, ratings and reviews, and the week's actions. Its datasets
+are the files `asco export <app> --rows <folder>` writes; the skill makes the dashboard, keeps its link in apps.toml
+(`asco app add … --force --dashboard <link>`) and refreshes it. `dashboards/testflight.html` is the page where What to
+Test drafts are reviewed and approved before `asco testflight notes --apply`.
+
+## Sources
+
+| Data | Source |
+|---|---|
+| Ranks, search results, app metadata | iTunes Search and Lookup APIs (public). The web App Store's order, not the iOS app's; at most 200 results |
+| Search term popularity | Apple Ads Platform API, `POST /v1/insights/apps/search-term-popularity/query`. Relative 1–100 and 1–5 scores per country, weekly or monthly; only each genre's most searched terms |
+| Listing texts | App Store Connect API: reads; with `asco listing apply --apply` only `appInfoLocalizations` and `appStoreVersionLocalizations` |
+| TestFlight builds, What to Test, groups | App Store Connect API: `builds`, `betaGroups`; writes `betaBuildLocalizations`, `builds/{id}/relationships/betaGroups`, `betaAppReviewSubmissions` |
+
+## Tests
+
+    python3 -m unittest discover -s tests
+
+No network: the stand-ins answer with real responses from Apple (`tests/fixtures`). `test_signer.py`
+uses the real signer (once `install.sh` has built it): a Secure Enclave key in a temporary folder, and a
+throwaway keychain key named `asco-kit: test-…` that it deletes.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
