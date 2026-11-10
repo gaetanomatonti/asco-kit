@@ -84,6 +84,13 @@ class FromNothing(Home):
         self.assertIn("isn't followed in IT", run("keywords", "add", "pebble", "x", "--country", "IT")[2])
         self.assertIn("No account 'nope'", run("app", "add", "acme", "9876543210", "--account", "nope")[2])
 
+    def test_an_app_not_out_yet_is_followed_without_the_app_store(self):
+        self.assertIn("--unreleased", run("app", "add", "soon", "1000009999")[2])
+        code, out, err = run("app", "add", "soon", "1000009999", "--unreleased", "--country", "IT")
+        self.assertEqual(code, 0, err)
+        self.assertIn("not on the App Store yet", out)
+        self.assertEqual(self.toml()["soon"], {"id": 1000009999, "countries": ["IT"], "competitors": [], "keywords": []})
+
     def test_force_updates_an_app_and_keeps_what_it_follows(self):
         run("app", "add", "acme", "9876543210", "--country", "IT", "--dashboard", "https://claude.ai/artifact/x")
         run("keywords", "add", "acme", "cucina")

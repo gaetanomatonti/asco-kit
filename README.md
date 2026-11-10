@@ -18,6 +18,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |
 | **Sales and analytics** | `sales` (pre-orders and downloads), `analytics` (impressions, page views, Get taps, downloads by source, referrer and campaign), `reports` (switch Analytics reports on) |
 | **Store assets** | `assets list\|groups\|placements`, `assets upload\|place\|order` (the App Asset Library: screenshots, previews and creative assets on the version being prepared or a custom product page), Touch ID |
+| **Asset packs** | `packs list\|upload`: Apple-hosted Background Assets, a new version of a pack from its `.aar`, Touch ID |
 | **TestFlight** | `testflight builds\|show\|groups`, `testflight notes` (What to Test) and `send` (to groups, Beta App Review), Touch ID |
 | **Crashes** | `crashes`: TestFlight feedback crashes with their logs, hangs and slow launches, App Store crashes from Xcode's Organizer, and App Store crash counts per version, grouped by signature |
 | **Dashboards** | `export --rows` feeds a Claude dashboard over the whole history (`dashboards/`) |
@@ -26,7 +27,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 macOS, Python 3.11+ (standard library only), Xcode's Swift for the signer. It reads, except what a person
 approves, always with `--apply` and a key that asks for Touch ID on every use: a listing's texts per locale
 (`asco listing apply`), an answer to a review (`asco reply`), a TestFlight build's What to Test and its groups of
-testers (`asco testflight notes|send`), screenshots and previews in the Asset Library and where they're placed (`asco assets
+testers (`asco testflight notes|send`), a new version of an asset pack (`asco packs upload`), screenshots and previews in the Asset Library and where they're placed (`asco assets
 upload|place|order`). It never changes a campaign, a budget, a price or an App Store submission.
 
 ## Install
@@ -176,6 +177,21 @@ sets What to Test in one or more locales (one text per language), `send` adds th
 they would do; `--apply` does it with the App Manager key, through a client that can send only those requests.
 An internal group with access to every build already gets it. The first time a build goes to an external group,
 `send` submits it for Beta App Review, which wants What to Test first: external testers get it once Apple approves.
+
+## Asset packs
+
+    asco packs list myapp
+    asco packs upload myapp build/Content.aar
+    asco packs upload myapp build/Content.aar --apply
+
+Apple-hosted asset packs (Background Assets) are archives an app downloads apart from its build: `xcrun ba-package`
+makes them from a manifest, and App Store Connect keeps numbered versions of each, updated without a new app version.
+`list` shows each pack's versions, their processing state and where they're released: internal TestFlight as soon as
+they're processed, external TestFlight and the App Store after their own review. `upload` reads the pack's ID from the
+manifest inside the archive and checks what App Store Connect would refuse (an ID with a period, `userInfo`); with
+`--apply` the App Manager key creates the pack's record the first time, a new version, uploads the archive and waits for
+processing. It never archives a pack or submits a version for review: that's App Store Connect's TestFlight → Asset
+Packs. An app not on the App Store yet is followed with `asco app add <name> <ID> --unreleased`.
 
 ## Screenshots, previews and creative assets
 

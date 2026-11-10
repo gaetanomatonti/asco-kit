@@ -10,7 +10,7 @@ import os
 import sys
 
 from . import (ads, analytics, apps, appstore, asc, assets, check, config, crashes, hints, history, impact, keys, listing,
-               locales, report, reviews, sales, schedule, suggest, testflight)
+               locales, packs, report, reviews, sales, schedule, suggest, testflight)
 
 
 def split_list(text, upper=False):
@@ -83,20 +83,22 @@ def cmd_app_add(args):
         raise RuntimeError(f"App {app_id} is already in apps.toml under another name")
     countries = split_list(args.country, upper=True) or ["US"]
     store, found = appstore.Store(), None
-    for country in countries:
+    for country in countries if not args.unreleased else ():
         results = store.lookup([app_id], country)
         if not results:
-            raise RuntimeError(f"App {app_id} isn't on the App Store in {country}")
+            raise RuntimeError(f"App {app_id} isn't on the App Store in {country} (--unreleased if it isn't out yet)")
         found = found or results[0]
+    # Not out yet: App Store Connect knows it, the App Store doesn't. Its genre comes with --genre, or later.
+    found = found or {"trackName": f"App {app_id} (not on the App Store yet)", "primaryGenreName": None}
     genre = args.genre or apps.GENRE_OF.get(found.get("primaryGenreName"))
-    if not genre:
+    if not genre and not args.unreleased:
         raise RuntimeError(f"{found.get('trackName')} is in {found.get('primaryGenreName')!r}, which has no clear Apple "
                            f"Ads genre: pass --genre ({', '.join(config.GENRES)})")
     accounts = config.read_toml("accounts.toml")
     account = args.account or (next(iter(accounts)) if len(accounts) == 1 else None)
     if account and account not in accounts:
         raise RuntimeError(f"No account {account!r} in accounts.toml (known: {', '.join(accounts) or 'none'})")
-    entry = {"id": int(app_id), "countries": countries, "genre": genre}
+    entry = {"id": int(app_id), "countries": countries, **({"genre": genre} if genre else {})}
     if account:
         entry["account"] = account
     if args.dashboard:
@@ -107,7 +109,8 @@ def cmd_app_add(args):
     previous = table.get(name, {}) if args.force else {}
     table[name] = {"competitors": [], "keywords": [], **previous, **entry}
     save_apps(table)
-    print(f"{name}: {found.get('trackName')} ({found.get('primaryGenreName')} → {genre}), {', '.join(countries)}"
+    print(f"{name}: {found.get('trackName')} ({found.get('primaryGenreName') or 'no category'} → {genre or 'no genre'}), "
+          f"{', '.join(countries)}"
           + (f", account {account}" if account else ", no account: public data only"))
     print(f"Next: asco keywords add {name} <terms…>, asco competitors add {name} <ids…>")
 
@@ -1336,6 +1339,56 @@ def cmd_listing(args):
     output(args, shown, rows, ["locale", "name", "subtitle", "keywords"])
 
 
+def cmd_packs(args):
+    """Apple-hosted asset packs (asco/packs.py): list reads with the read key; upload is a dry run, and writes with the
+    App Manager key (Touch ID) only with --apply."""
+    app = config.app(args.app)
+    reader = listing_client(app)
+    columns = ["version", "state", "internal", "external", "appStore", "created"]
+    if args.action == "list":
+        found = packs.packs(reader, app.id, args.pack)
+        shown = [{**pack, "versions": packs.versions(reader, pack["id"])} for pack in found]
+        if args.json:
+            return output(args, shown)
+        if not shown:
+            print(f"{app.name} has no asset packs on App Store Connect yet (asco packs upload makes the first)")
+        for pack in shown:
+            print(f"{pack['pack']}" + (" (archived)" if pack["archived"] else "")
+                  + (f", {pack['bytes']:,} bytes" if pack["bytes"] else ""))
+            table(pack["versions"][:args.last], columns)
+            print()
+        return
+    if len(args.words) != 1:
+        raise RuntimeError("usage: asco packs upload <app> <archive.aar> [--apply] [--wait SECONDS]")
+    path = os.path.expanduser(args.words[0])
+    manifest = packs.manifest_of(path)
+    problems = packs.check(manifest)
+    existing = packs.packs(reader, app.id, manifest.get("assetPackID"))
+    latest = packs.versions(reader, existing[0]["id"])[:1] if existing else []
+    print(f"Upload {os.path.basename(path)} ({os.path.getsize(path):,} bytes) as asset pack "
+          f"{manifest.get('assetPackID')!r} of {app.name}" + ("" if args.apply else ", dry run: nothing changes without --apply"))
+    policy = next(iter(manifest.get("downloadPolicy") or {}), "?")
+    print(f"  {policy}, {', '.join(manifest.get('platforms') or ())}; "
+          + (f"a new version after {latest[0]['version']} ({latest[0]['state']})" if latest
+             else "a new pack on App Store Connect" if not existing else "its first version"))
+    for problem in problems:
+        print(f"  problem: {problem}")
+    if problems:
+        raise RuntimeError("App Store Connect would refuse this archive: fix the manifest and package it again")
+    if not args.apply:
+        return
+    writer = listing_client(app, allow=asc.PACKS)
+    pack, row = packs.upload(writer, app.id, path, manifest, wait=args.wait)
+    print(f"  {pack['pack']} version {row['version']}: {row['state']}" + (f" ({row['details']})" if row["details"] else ""))
+    if row["state"] == "COMPLETE":
+        print("Processed: internal TestFlight testers get it with any build of the app. External testers and the App "
+              "Store get it once it passes review, submitted in App Store Connect (TestFlight → Asset Packs).")
+    elif row["state"] == "FAILED":
+        return 1
+    else:
+        print("Still processing: `asco packs list` shows when it's done (App Store Connect also sends an email).")
+
+
 def cmd_assets(args):
     """The App Asset Library (asco/assets.py): list, groups and placements read with the read key; upload, place and
     order are dry runs, and write with the App Manager key (Touch ID) only with --apply."""
@@ -1568,6 +1621,8 @@ def parser():
     sub.add_argument("--dashboard", help="add: the app's Claude dashboard link")
     sub.add_argument("--testflight", help="add: the Claude page where the app's What to Test drafts are reviewed")
     sub.add_argument("--force", action="store_true", help="add: replace an app already there")
+    sub.add_argument("--unreleased", action="store_true",
+                     help="add: an app not on the App Store yet (App Store Connect's ID, under App Information)")
 
     sub = command("keywords", cmd_keywords,
                   "The terms followed for an app: add, remove or list them; suggest scores candidates for one country")
@@ -1745,6 +1800,17 @@ def parser():
     sub.add_argument("--group", help="place: the placement group, e.g. IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE (asco assets groups)")
     sub.add_argument("--replace", metavar="PLACEMENT", help="place: put the one asset in this placement's position")
     sub.add_argument("--apply", action="store_true", help="upload, place, order: write App Store Connect (Touch ID)")
+
+    sub = command("packs", cmd_packs,
+                  "Apple-hosted asset packs: list <app> (versions and where they're released); upload <app> <archive.aar> "
+                  "is a dry run, --apply uploads a new version with the App Manager key")
+    sub.add_argument("action", choices=("list", "upload"))
+    sub.add_argument("app")
+    sub.add_argument("words", nargs="*", metavar="archive", help="upload: the .aar from `xcrun ba-package`")
+    sub.add_argument("--pack", help="list: only this asset pack ID")
+    sub.add_argument("--last", type=int, default=5, help="list: versions shown per pack (default 5)")
+    sub.add_argument("--wait", type=int, default=600, help="upload: seconds to wait for processing (default 600)")
+    sub.add_argument("--apply", action="store_true", help="upload: write App Store Connect (Touch ID)")
 
     sub = command("check", cmd_check, "Check name, subtitle and keywords against the App Store's rules")
     sub.add_argument("--name")

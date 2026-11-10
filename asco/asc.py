@@ -2,7 +2,7 @@
 
 The client sends only GETs: App Store Connect has no read-only role for keys, so the limit is here. With
 `allow`, also exactly the writes listed (LISTING, REVIEW_RESPONSES, BETA_NOTES, BETA_GROUPS, ANALYTICS_REQUESTS,
-ASSETS):
+ASSETS, PACKS):
 never versions, prices, users or anything else the key's role could change.
 """
 import time
@@ -50,6 +50,10 @@ ASSETS = (("POST", "v1/appAssetLibraryImages"), ("PATCH", "v1/appAssetLibraryIma
           ("POST", "v1/appAssetLibraryVideos"), ("PATCH", "v1/appAssetLibraryVideos/{id}"),
           ("POST", "v1/appAssetLibraryPlacements"), ("DELETE", "v1/appAssetLibraryPlacements/{id}"),
           ("POST", "v1/appAssetLibraryPlacementOrderingRequests"))
+# Apple-hosted asset packs (asco/packs.py): a pack's record, a new version and its archive. Never archives a pack or
+# submits a version for review. The bytes go to Apple's blob store, outside this client.
+PACKS = (("POST", "v1/backgroundAssets"), ("POST", "v1/backgroundAssetVersions"),
+         ("POST", "v1/backgroundAssetUploadFiles"), ("PATCH", "v1/backgroundAssetUploadFiles/{id}"))
 
 
 def allowed(allow, method, relative):
