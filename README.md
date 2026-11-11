@@ -12,7 +12,8 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Search ranks** | `rank`, `search`, `track` (every day, with `schedule`), `history`: where an app and its competitors rank for each term, per country |
 | **Search demand** | `popularity` (Apple Ads' 1–100 per term), `demand` (an estimate from the App Store's autocomplete for terms Apple doesn't list), `backfill` (a year of popularity) |
 | **Keywords** | `keywords add\|remove\|list`, `keywords suggest` (candidates scored by demand over difficulty, and a keywords field built from them), `check`, `locales` (which languages each country searches) |
-| **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too |
+| **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too; `gap` (the app's terms where a competitor is in the first 10 and the app isn't) |
+| **Apple Ads** | `ads keywords` (Apple's keyword ideas with popularity, organic place and price: suggested bids, target CPA), `ads cpa`, `ads campaigns`, `ads report` (per ad group, keyword or search term), `ads share` (impression share), `ads overlap` (paid against organic search, and what it means for the listing). Read only |
 | **The listing** | `listing` (live or being prepared, per locale), `listing read\|check\|apply` (write an approved proposal, Touch ID) |
 | **What changed** | `report` (the week against the one before: funnel, sources, countries, search, ratings, and actions), `impact` (a listing change's effect on ranks) |
 | **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |
@@ -153,6 +154,36 @@ runs it on waking if the Mac slept through the time (a Mac switched off misses t
 past to read back). Popularity does: `asco backfill <app>` reads the year Apple Ads keeps, in one request. The log is in `logs/track.log`. To check it:
 `asco schedule status`. To stop it: `asco schedule remove`.
 
+## Apple Ads
+
+    asco ads keywords myapp [seed terms…] [--country IT]
+    asco ads cpa myapp --country IT,US
+    asco ads campaigns myapp [--days 30]
+    asco ads report myapp [--campaign "IT search"] [--by adgroups|keywords|terms] [--by-country] [--days 7]
+    asco ads share myapp [terms…] [--weeks 4 --all-weeks]
+    asco ads overlap myapp [--days 30] [--rank]
+
+Read only, with the Apple Ads key (`setup-ads`): asco never changes a campaign, a keyword, a bid or a budget.
+
+- `keywords` asks Apple for keyword ideas seeded with the app's terms (or the ones named), then puts beside each the
+  country's 1–100 popularity (Apple's own score on ideas is relative within one answer, so it only orders them), the
+  app's organic place from the history, whether the listing already holds its words, and what it costs: the bid Apple
+  suggests for keywords already in a campaign, and per country the target CPA Apple suggests for a new campaign.
+  Apple has no bid estimate for a term no campaign holds.
+- `campaigns` lists the app's campaigns (budget, bid strategy, countries, why delivery is limited) with spend,
+  impressions, taps, installs, TTR, CPT and CPI over the period; `report` splits one or every campaign per ad group,
+  keyword (with Apple's suggested bid) or search term. Rates are computed from the sums, so totals add up. Search terms
+  under 10 impressions come without their text: their spend stays in the total and is shown apart.
+- `share` is the paid impression share per search term and week (a bucket like 40–50%, the app's rank among
+  advertisers, the term's 1–5 popularity): not an organic rank.
+- `overlap` holds each search term that brought installs through ads against where the app ranks for it without
+  paying: a term already in the first 3 organically is a bid to test lowering; a term that converts and the listing
+  lacks is one to add to the keywords or subtitle; taps without installs point at the product page. Organic places
+  come from the history; `--rank` reads the missing ones (one search each).
+
+`asco gap myapp` uses only the history: for each tracked term, the app's place, the best competitor's and how many
+are ahead, marking the terms where a competitor is in the first 10 results and the app isn't.
+
 ## Answering reviews
 
     asco reviews myapp --unanswered
@@ -247,6 +278,7 @@ Test drafts are reviewed and approved before `asco testflight notes --apply`.
 | Data | Source |
 |---|---|
 | Ranks, search results, app metadata | iTunes Search and Lookup APIs (public). The web App Store's order, not the iOS app's; at most 200 results |
+| Keyword ideas, target CPA, campaigns, reports, impression share | Apple Ads Platform API: `POST /v1/suggestions/keywords/query`, `/v1/suggestions/target-cpas/query`, `/v1/campaigns/query`, `/v1/reports/apps/{campaigns,adgroups,keywords,searchterms}/query`, `/v1/insights/apps/impression-share/query`. Reads only: the client refuses anything but GETs and `/query` POSTs |
 | Search term popularity | Apple Ads Platform API, `POST /v1/insights/apps/search-term-popularity/query`. Relative 1–100 and 1–5 scores per country, weekly or monthly; only each genre's most searched terms |
 | Listing texts | App Store Connect API: reads; with `asco listing apply --apply` only `appInfoLocalizations` and `appStoreVersionLocalizations` |
 | TestFlight builds, What to Test, groups | App Store Connect API: `builds`, `betaGroups`; writes `betaBuildLocalizations`, `builds/{id}/relationships/betaGroups`, `betaAppReviewSubmissions` |

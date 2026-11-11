@@ -9,7 +9,7 @@ import json
 import os
 import sys
 
-from . import (ads, analytics, apps, appstore, asc, assets, check, config, crashes, hints, history, impact, keys, listing,
+from . import (ads, analytics, apps, appstore, asc, assets, campaigns, check, config, crashes, hints, history, impact, keys, listing,
                locales, packs, report, reviews, sales, schedule, suggest, testflight)
 
 
@@ -1453,6 +1453,255 @@ def cmd_assets(args):
         print(f"Done. It goes to App Review with {where['label']}, submitted in App Store Connect.")
 
 
+# Apple Ads (asco/campaigns.py): keyword ideas and what they cost, campaigns and their reports, read only.
+
+def latest_ranks(database, app_id, days=7):
+    """{(term, country): rank or None} of the app's last recorded place for each term, within `days`."""
+    latest = {}
+    for row in history.ranks(database, app_id, days=days):  # ordered by day: the last one wins
+        latest[(row["term"], row["country"])] = row["rank"]
+    return latest
+
+
+def latest_popularity(database, terms, country=None):
+    """{(term, country): Apple Ads' 1–100} of the latest recorded period."""
+    found = {}
+    for row in history.popularity(database, terms, country):  # ordered by period
+        if row["granularity"] == "WEEKLY_SUN_SAT":
+            found[(row["term"], row["country"])] = row["popularity"]
+    return found
+
+
+def listing_words_by_country(database, app, countries):
+    """{country: the words of the name, subtitle and keywords that country's search reads}."""
+    return {c: set(suggest.words(" ".join(s.get(f) or "" for s in listing_now(database, app.id, c)
+                                          for f in ("name", "subtitle", "keywords")))) for c in countries}
+
+
+def money(value, currency=None):
+    return "–" if value is None else f"{value:,.2f}" + (f" {currency}" if currency else "")
+
+
+def app_campaigns(args, app, client):
+    """The app's campaigns, or the one --campaign names (its ID, or part of its name)."""
+    found = campaigns.campaigns(client, app.id)
+    if args.campaign:
+        wanted = args.campaign.lower()
+        found = [c for c in found if str(c["id"]) == wanted or wanted in (c["name"] or "").lower()]
+        if not found:
+            raise RuntimeError(f"No campaign of {app.name} is {args.campaign!r}: asco ads campaigns {app.name} lists them")
+    return found
+
+
+def ads_keywords(args, app, client):
+    """Apple's keyword ideas for the app, with each country's popularity, the app's organic place, whether the listing
+    already holds them, and what they cost: the bid Apple suggests for those already in a campaign, and the target CPA
+    of a new campaign per country."""
+    countries = countries_for(args, app)
+    seeds = args.terms or sorted({t.lower() for c in countries for t in app.keywords(c)})
+    if not seeds:
+        print("No seed terms: Apple's ideas without them are generic, not about this app "
+              f"(name some, or asco keywords add {app.name} …)", file=sys.stderr)
+    ideas = campaigns.keyword_ideas(client, app.id, seeds, countries)[:args.top]
+    terms = [i["term"] for i in ideas]
+    popularity = {}
+    for start in range(0, len(terms), 50):
+        for row in client.popularity(countries, terms=terms[start:start + 50]):
+            popularity[(row["searchTerm"], row["countryOrRegion"])] = row.get("searchPopularity1to100")
+    database = history.connect()
+    organic = latest_ranks(database, app.id)
+    words = listing_words_by_country(database, app, countries)
+    bids = {}
+    if not args.no_bids:
+        start, end = campaigns.period(30)
+        for campaign in campaigns.campaigns(client, app.id):
+            for row in campaigns.keyword_rows(campaigns.report(client, "keywords", start, end, campaign["id"])):
+                bids.setdefault((row["keyword"] or "").lower(), row)
+    rows = []
+    for idea in ideas:
+        for country in countries:
+            held = bids.get(idea["term"]) or {}
+            rows.append({"term": idea["term"], "country": country, "popularity": popularity.get((idea["term"], country)),
+                         "suggested": idea["suggested"], "organic": organic.get((idea["term"], country)),
+                         "inListing": suggest.covered(idea["term"], words[country]),
+                         "tracked": idea["term"] in {t.lower() for t in app.keywords(country)},
+                         "bid": held.get("bid"), "suggestedBid": held.get("suggestedBid"), "cpt": held.get("cpt")})
+    rows.sort(key=lambda r: (r["country"], -(r["popularity"] or 0), -(r["suggested"] or 0), r["term"]))
+    prices = [campaigns.target_cpa(client, app.id, c) for c in countries]
+    data = {"seeds": seeds, "keywords": rows, "targetCPA": prices,
+            "note": "popularity is Apple Ads' 1–100 for the country (empty: not among the genre's listed terms); "
+                    "suggested is relative within this answer only. suggestedBid exists only for keywords in a "
+                    "campaign; targetCPA is what Apple suggests paying per install in a new campaign."}
+    if args.json:
+        return print(json.dumps(data, indent=2, ensure_ascii=False))
+    table([{**r, "popularity": r["popularity"] or "–", "organic": r["organic"] or "–",
+            "inListing": "yes" if r["inListing"] else "", "tracked": "yes" if r["tracked"] else "",
+            "bid": money(r["bid"]) if r["bid"] is not None else "", "suggestedBid": money(r["suggestedBid"])
+            if r["suggestedBid"] is not None else "", "cpt": money(r["cpt"]) if r["cpt"] is not None else ""}
+           for r in rows],
+          ["country", "term", "popularity", "suggested", "organic", "inListing", "tracked", "bid", "suggestedBid", "cpt"])
+    print("\nTarget CPA Apple suggests for a new campaign: " + ", ".join(
+        f"{p['country']} {money(p['amount'], p['currency'])}" + (f" ({p['category']})" if p["category"] else "")
+        for p in prices))
+
+
+def ads_cpa(args, app, client):
+    """Apple's suggested target CPA per country, for a new Maximize Conversions campaign."""
+    rows = [campaigns.target_cpa(client, app.id, c) for c in countries_for(args, app)]
+    output(args, rows, [{**r, "amount": money(r["amount"])} for r in rows], ["country", "amount", "currency", "category"])
+
+
+def ads_campaigns(args, app, client):
+    """The app's campaigns (budget, bid strategy, countries, serving state) and their numbers over --days."""
+    found = app_campaigns(args, app, client)
+    start, end = campaigns.period(args.days)
+    numbers = {r["id"]: r for r in campaigns.campaign_rows(campaigns.report(client, "campaigns", start, end), app.id)}
+    rows = [{**c, **{k: v for k, v in numbers.get(c["id"], {}).items() if k not in ("id", "name", "serving")}}
+            for c in found]
+    data = {"period": {"from": start.isoformat(), "to": end.isoformat()}, "campaigns": rows,
+            "total": campaigns.total(rows)}
+    if args.json:
+        return print(json.dumps(data, indent=2, ensure_ascii=False))
+    print(f"{app.name}, Apple Ads campaigns, {start} → {end}")
+    table([{**r, "countries": ",".join(r["countries"] or []), "budget": money(r["budget"], r["currency"]),
+            "spend": money(r.get("spend")), "ttr": pct(r.get("ttr")), "cpt": money(r.get("cpt")),
+            "cpi": money(r.get("cpi"))} for r in rows],
+          ["id", "name", "serving", "strategy", "budget", "countries", "spend", "impressions", "taps", "installs",
+           "ttr", "cpt", "cpi"])
+    for r in rows:
+        if r["reasons"]:
+            print(f"  {r['name']}: {', '.join(r['reasons'])}")
+    t = data["total"]
+    print(f"\ntotal: {money(t['spend'], t['currency'])}, {t['impressions']:,} impressions, {t['taps']:,} taps, "
+          f"{t['installs']:,} installs, CPT {money(t['cpt'])}, CPI {money(t['cpi'])}")
+
+
+AD_COLUMNS = {
+    "adgroups": ["campaign", "adGroup", "serving", "country", "spend", "impressions", "taps", "installs", "ttr", "cpt",
+                 "cpi", "installRate"],
+    "keywords": ["campaign", "keyword", "match", "country", "bid", "suggestedBid", "spend", "impressions", "taps",
+                 "installs", "ttr", "cpt", "cpi", "installRate"],
+    "terms": ["campaign", "term", "keyword", "source", "country", "spend", "impressions", "taps", "installs", "ttr",
+              "cpt", "cpi", "installRate"]}
+
+
+def ads_report(args, app, client):
+    """One or every campaign's numbers over --days, per ad group, keyword or search term (--by)."""
+    start, end = campaigns.period(args.days)
+    rows = []
+    for campaign in app_campaigns(args, app, client):
+        found = campaigns.report(client, args.by, start, end, campaign["id"], by_country=args.by_country)
+        rows += [{"campaign": campaign["name"], **r} for r in campaigns.SHAPES[args.by](found)]
+    rows.sort(key=lambda r: (-(r.get("spend") or 0), -(r.get("impressions") or 0)))
+    data = {"period": {"from": start.isoformat(), "to": end.isoformat()}, "by": args.by, "rows": rows,
+            "total": campaigns.total(rows)}
+    if args.json:
+        return print(json.dumps(data, indent=2, ensure_ascii=False))
+    print(f"{app.name}, Apple Ads by {args.by}, {start} → {end}")
+    shown = rows[:args.limit]
+    table([{**r, **{k: money(r.get(k)) for k in ("spend", "cpt", "cpi", "bid", "suggestedBid") if k in r},
+            "ttr": pct(r.get("ttr")), "installRate": pct(r.get("installRate"))} for r in shown], AD_COLUMNS[args.by])
+    if len(rows) > len(shown):
+        print(f"… and {len(rows) - len(shown)} more (--limit, or --json for all)")
+    t = data["total"]
+    print(f"\ntotal: {money(t['spend'], t['currency'])}, {t['impressions']:,} impressions, {t['taps']:,} taps, "
+          f"{t['installs']:,} installs, CPT {money(t['cpt'])}, CPI {money(t['cpi'])}")
+    if args.by == "terms" and any(r["term"] == campaigns.SUPPRESSED for r in rows):
+        hidden = campaigns.total([r for r in rows if r["term"] == campaigns.SUPPRESSED])
+        print(f"terms Apple hides (fewer than 10 impressions each): {money(hidden['spend'])} of the spend, "
+              f"{hidden['installs']} installs")
+
+
+def ads_share(args, app, client):
+    """The share of paid impressions the app's ads get per search term, per week."""
+    rows = campaigns.impression_share(client, app.id, countries_for(args, app), weeks=args.weeks, terms=args.terms)
+    if args.json:
+        return print(json.dumps(rows, indent=2, ensure_ascii=False))
+    last = max((r["week"] for r in rows), default=None)
+    shown = [r for r in rows if args.all_weeks or r["week"] == last]
+    print(f"{app.name}, share of paid impressions" + ("" if args.all_weeks else f", week of {last or '–'}")
+          + " (a bucket, not an organic rank)")
+    table([{**r, "share": f"{pct(r['low'])}–{pct(r['high'])}"} for r in shown][:args.limit],
+          ["week", "country", "term", "share", "rank", "popularity"])
+
+
+def ads_overlap(args, app, client):
+    """Paid and organic per search term: terms that bring installs through ads against the app's organic place and
+    the listing's words, with what that suggests."""
+    start, end = campaigns.period(args.days)
+    found = []
+    for campaign in app_campaigns(args, app, client):
+        found += campaigns.term_rows(campaigns.report(client, "terms", start, end, campaign["id"], by_country=True))
+    terms = campaigns.merge_terms(found)
+    countries = sorted({t["country"] for t in terms if t["country"]} | set(app.countries))
+    database = history.connect()
+    organic = latest_ranks(database, app.id)
+    if args.rank:  # the places history doesn't have, one search each
+        store = appstore.Store()
+        for row in sorted(terms, key=lambda r: -(r.get("installs") or 0))[:args.limit]:
+            key = (row["term"], row["country"])
+            if row["country"] and key not in organic:
+                organic[key] = store.rank(app.id, row["term"], row["country"])["rank"]
+    words = listing_words_by_country(database, app, countries)
+    tracked = {c: app.keywords(c) for c in countries}
+    rows = campaigns.overlap(terms, organic, words, tracked)
+    data = {"period": {"from": start.isoformat(), "to": end.isoformat()}, "terms": rows,
+            "hidden": campaigns.total([r for r in found if r["term"] == campaigns.SUPPRESSED])}
+    if args.json:
+        return print(json.dumps(data, indent=2, ensure_ascii=False))
+    print(f"{app.name}, paid and organic search, {start} → {end}")
+    table([{**r, "spend": money(r["spend"]), "cpi": money(r["cpi"]), "organic": r["organic"] or "–",
+            "inListing": "yes" if r["covered"] else "", "tracked": "yes" if r["tracked"] else "",
+            "verdict": r["verdict"] or ""} for r in rows[:args.limit]],
+          ["country", "term", "installs", "taps", "spend", "cpi", "organic", "inListing", "tracked", "verdict"])
+    if not args.rank and any(r["organic"] is None and not r["tracked"] for r in rows):
+        print("\norganic –: not in the history (untracked terms); --rank reads their places now, one search each")
+
+
+ADS_ACTIONS = {"keywords": ads_keywords, "cpa": ads_cpa, "campaigns": ads_campaigns, "report": ads_report,
+               "share": ads_share, "overlap": ads_overlap}
+
+
+def cmd_ads(args):
+    """Apple Ads for one app, read only: asco never changes a campaign, a keyword, a bid or a budget."""
+    app = config.app(args.app)
+    client = ads.Ads(config.ads_account_for(app, args.account))
+    return ADS_ACTIONS[args.action](args, app, client)
+
+
+def cmd_gap(args):
+    """Where competitors rank for the app's terms and the app doesn't, from the history (no search)."""
+    app = config.app(args.app)
+    database = history.connect()
+    mine = latest_ranks(database, app.id, args.days)
+    theirs = {competitor: latest_ranks(database, competitor, args.days) for competitor in app.competitors}
+    names = competitor_names(app.competitors)
+    rows = []
+    for country in countries_for(args, app):
+        popular = latest_popularity(database, [t.lower() for t in app.keywords(country)], country)
+        for term in sorted({t.lower() for t in app.keywords(country)}):
+            places = sorted((ranks[(term, country)], competitor) for competitor, ranks in theirs.items()
+                            if ranks.get((term, country)))
+            rank = mine.get((term, country))
+            ahead = [(place, c) for place, c in places if rank is None or place < rank]
+            best = places[0] if places else None
+            rows.append({"country": country, "term": term, "popularity": popular.get((term, country)), "rank": rank,
+                         "best": best[0] if best else None,
+                         "competitor": names.get(best[1], best[1]) if best else None,
+                         "ahead": len(ahead), "inTop10": sum(1 for place, _ in places if place <= 10),
+                         "gap": bool(best and best[0] <= 10 and (rank is None or rank > 10))})
+    rows.sort(key=lambda r: (not r["gap"], -(r["popularity"] or 0), r["country"], r["term"]))
+    if args.json:
+        return print(json.dumps(rows, indent=2, ensure_ascii=False))
+    if not app.competitors:
+        print(f"{app.name} follows no competitors: asco competitors add {app.name} <IDs…>, then asco track")
+    table([{**r, "popularity": r["popularity"] or "–", "rank": r["rank"] or "–", "best": r["best"] or "–",
+            "competitor": r["competitor"] or "", "gap": "gap" if r["gap"] else ""} for r in rows],
+          ["country", "term", "popularity", "rank", "best", "competitor", "ahead", "inTop10", "gap"])
+    print("\ngap: a competitor is in the first 10 results and the app isn't. Ranks are the history's latest, "
+          f"within {args.days} days (asco track reads them).")
+
+
 def cmd_check(args):
     result = check.check(name=args.name, subtitle=args.subtitle, keywords=args.keywords)
     if args.json:
@@ -1811,6 +2060,34 @@ def parser():
     sub.add_argument("--last", type=int, default=5, help="list: versions shown per pack (default 5)")
     sub.add_argument("--wait", type=int, default=600, help="upload: seconds to wait for processing (default 600)")
     sub.add_argument("--apply", action="store_true", help="upload: write App Store Connect (Touch ID)")
+
+    sub = command("ads", cmd_ads,
+                  "Apple Ads for an app, read only: keywords (ideas, popularity, organic place, bids), cpa (target CPA "
+                  "per country), campaigns, report (per ad group, keyword or search term), share (impression share), "
+                  "overlap (paid against organic search)")
+    sub.add_argument("action", choices=tuple(ADS_ACTIONS))
+    sub.add_argument("app")
+    sub.add_argument("terms", nargs="*", help="keywords: seed terms (default: the app's); share: only these terms")
+    sub.add_argument("--country", help="comma-separated (default: the app's countries)")
+    sub.add_argument("--campaign", help="campaigns, report, overlap: one campaign, its ID or part of its name")
+    sub.add_argument("--days", type=int, default=30, help="campaigns, report, overlap: the last N full days (default 30)")
+    sub.add_argument("--by", choices=("adgroups", "keywords", "terms"), default="keywords",
+                     help="report: per ad group, keyword (default, with Apple's suggested bid) or search term")
+    sub.add_argument("--by-country", action="store_true", help="report: split each row by country")
+    sub.add_argument("--top", type=int, default=40, help="keywords: ideas kept (default 40)")
+    sub.add_argument("--no-bids", action="store_true", help="keywords: skip the campaigns' keyword reports")
+    sub.add_argument("--weeks", type=int, default=1, help="share: published weeks to read, at most 4 (default 1)")
+    sub.add_argument("--all-weeks", action="store_true", help="share: print every week read, not only the last")
+    sub.add_argument("--rank", action="store_true",
+                     help="overlap: read the organic place of terms the history lacks (one search each)")
+    sub.add_argument("--limit", type=int, default=40, help="rows printed (default 40; --json has all)")
+    sub.add_argument("--account", help="the accounts.toml entry with the Apple Ads key (default: the app's)")
+
+    sub = command("gap", cmd_gap,
+                  "The app's terms where a competitor is in the first 10 results and the app isn't, from the history")
+    sub.add_argument("app")
+    sub.add_argument("--country", help="comma-separated (default: the app's countries)")
+    sub.add_argument("--days", type=int, default=7, help="ranks recorded within the last N days (default 7)")
 
     sub = command("check", cmd_check, "Check name, subtitle and keywords against the App Store's rules")
     sub.add_argument("--name")

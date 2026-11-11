@@ -1,4 +1,5 @@
-"""Apple Ads Platform API, read only: search term popularity and the other insights.
+"""Apple Ads Platform API, read only: search term popularity and the other insights, keyword suggestions, campaigns
+and their reports (asco/campaigns.py shapes those).
 
 https://developer.apple.com/documentation/apple-ads-platform-api
 
@@ -100,17 +101,18 @@ class Ads:
             return response.body
         raise RuntimeError(f"{method} {path}: still rate limited after several waits")
 
-    def query(self, path, body):
-        """Every row of a /query endpoint, page after page."""
-        rows, offset = [], 0
+    def query(self, path, body, page_size=None):
+        """Every row of a /query endpoint, page after page. Reports keep theirs in result.rows, resources and
+        suggestions in result itself."""
+        rows, offset, size = [], 0, min(page_size or PAGE, PAGE)
         while True:
-            page = self.request("POST", path, {**body, "pagination": {"offset": offset, "pageSize": PAGE}})
+            page = self.request("POST", path, {**body, "pagination": {"offset": offset, "pageSize": size}})
             result = page.get("result") or {}
             batch = result.get("rows", []) if isinstance(result, dict) else result
             rows += batch
             total = (page.get("pagination") or {}).get("totalCount")
             offset += len(batch)
-            if not batch or len(batch) < PAGE or (total is not None and offset >= total):
+            if not batch or len(batch) < size or (total is not None and offset >= total):
                 return rows
 
     # Insights

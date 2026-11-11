@@ -1,0 +1,423 @@
+{
+ "suggestions/keywords/query": {
+  "result": [
+   {
+    "text": "sourdough",
+    "popularity": 71
+   },
+   {
+    "text": "Lievito Madre",
+    "popularity": 40
+   },
+   {
+    "text": "bread recipes",
+    "popularity": 55
+   },
+   {
+    "text": "sourdough",
+    "popularity": 60
+   }
+  ],
+  "pagination": {
+   "offset": 0,
+   "pageSize": 4,
+   "totalCount": 4
+  }
+ },
+ "suggestions/target-cpas/query": {
+  "result": {
+   "suggestedTargetCPA": {
+    "amount": "1.85",
+    "currency": "EUR"
+   },
+   "countriesOrRegions": [
+    "IT"
+   ],
+   "promotedObjectId": "9876543210",
+   "appCategory": "FOOD_AND_DRINK"
+  }
+ },
+ "campaigns/query": {
+  "result": [
+   {
+    "id": 111,
+    "adAccountId": 1,
+    "name": "Acme IT search",
+    "promotedObjectType": "APPSTORE_APP",
+    "promotedObjectId": "9876543210",
+    "status": "ENABLED",
+    "systemStatus": "RUNNING",
+    "displayStatus": "RUNNING",
+    "systemStatusReasons": [],
+    "systemStatusLimitingReasons": [
+     "BUDGET_LIMITED"
+    ],
+    "dailyBudget": {
+     "value": {
+      "amount": "20.00",
+      "currency": "EUR"
+     }
+    },
+    "targeting": {
+     "countryOrRegion": {
+      "include": [
+       "IT"
+      ]
+     }
+    },
+    "bidStrategy": {
+     "bidStrategyType": "MANUAL_CPC",
+     "bidStrategyGoal": "TAPS",
+     "bid": {
+      "amount": "0.90",
+      "currency": "EUR"
+     }
+    },
+    "startTime": "2026-09-01T00:00:00.000",
+    "deleted": false
+   }
+  ],
+  "pagination": {
+   "offset": 0,
+   "pageSize": 1,
+   "totalCount": 1
+  }
+ },
+ "reports/apps/campaigns/query": {
+  "result": {
+   "rows": [
+    {
+     "metadata": {
+      "id": 111,
+      "name": "Acme IT search",
+      "promotedObjectId": "9876543210",
+      "displayStatus": "RUNNING"
+     },
+     "totalMetrics": {
+      "impressions": 4000,
+      "taps": 200,
+      "tapInstalls": 40,
+      "totalInstalls": 40,
+      "totalNewDownloads": 40,
+      "localSpend": {
+       "amount": "180.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.90",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.50",
+       "currency": "EUR"
+      }
+     }
+    },
+    {
+     "metadata": {
+      "id": 222,
+      "name": "Another app",
+      "promotedObjectId": "1111111111",
+      "displayStatus": "RUNNING"
+     },
+     "totalMetrics": {
+      "impressions": 100,
+      "taps": 5,
+      "tapInstalls": 1,
+      "totalInstalls": 1,
+      "totalNewDownloads": 1,
+      "localSpend": {
+       "amount": "4.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.80",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.00",
+       "currency": "EUR"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "reports/apps/keywords/query": {
+  "result": {
+   "rows": [
+    {
+     "metadata": {
+      "id": 5001,
+      "campaignId": 111,
+      "text": "sourdough",
+      "matchType": "EXACT",
+      "bid": {
+       "amount": "0.90",
+       "currency": "EUR"
+      },
+      "adGroupId": 7,
+      "adGroup": {
+       "name": "Exact"
+      },
+      "displayStatus": "RUNNING"
+     },
+     "totalMetrics": {
+      "impressions": 3000,
+      "taps": 150,
+      "tapInstalls": 30,
+      "totalInstalls": 30,
+      "totalNewDownloads": 30,
+      "localSpend": {
+       "amount": "135.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.90",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.50",
+       "currency": "EUR"
+      }
+     },
+     "insights": {
+      "bidRecommendation": {
+       "suggestedBidAmount": 1.2
+      }
+     }
+    },
+    {
+     "metadata": {
+      "id": 5002,
+      "campaignId": 111,
+      "text": "lievito",
+      "matchType": "BROAD",
+      "bid": {
+       "amount": "0.50",
+       "currency": "EUR"
+      },
+      "adGroupId": 7,
+      "adGroup": {
+       "name": "Exact"
+      },
+      "displayStatus": "RUNNING"
+     },
+     "totalMetrics": {
+      "impressions": 1000,
+      "taps": 50,
+      "tapInstalls": 10,
+      "totalInstalls": 10,
+      "totalNewDownloads": 10,
+      "localSpend": {
+       "amount": "45.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.90",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.50",
+       "currency": "EUR"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "reports/apps/searchterms/query": {
+  "result": {
+   "rows": [
+    {
+     "metadata": {
+      "campaignId": 111,
+      "searchTermText": "sourdough",
+      "searchTermSource": "TARGETED",
+      "keyword": {
+       "text": "sourdough",
+       "matchType": "EXACT"
+      },
+      "adGroup": {
+       "name": "Exact"
+      },
+      "countryOrRegion": "IT"
+     },
+     "totalMetrics": {
+      "impressions": 2500,
+      "taps": 120,
+      "tapInstalls": 25,
+      "totalInstalls": 25,
+      "totalNewDownloads": 25,
+      "localSpend": {
+       "amount": "110.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.048,
+      "cpt": {
+       "amount": "0.92",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.40",
+       "currency": "EUR"
+      }
+     }
+    },
+    {
+     "metadata": {
+      "campaignId": 111,
+      "searchTermText": "lievito madre",
+      "searchTermSource": "AUTO",
+      "keyword": {
+       "text": "lievito",
+       "matchType": "BROAD"
+      },
+      "adGroup": {
+       "name": "Exact"
+      },
+      "countryOrRegion": "IT"
+     },
+     "totalMetrics": {
+      "impressions": 800,
+      "taps": 40,
+      "tapInstalls": 8,
+      "totalInstalls": 8,
+      "totalNewDownloads": 8,
+      "localSpend": {
+       "amount": "30.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.75",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "3.75",
+       "currency": "EUR"
+      }
+     }
+    },
+    {
+     "metadata": {
+      "campaignId": 111,
+      "searchTermText": "pane fatto in casa",
+      "searchTermSource": "AUTO",
+      "keyword": {
+       "text": "lievito",
+       "matchType": "BROAD"
+      },
+      "adGroup": {
+       "name": "Exact"
+      },
+      "countryOrRegion": "IT"
+     },
+     "totalMetrics": {
+      "impressions": 500,
+      "taps": 25,
+      "tapInstalls": 0,
+      "totalInstalls": 0,
+      "totalNewDownloads": 0,
+      "localSpend": {
+       "amount": "12.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.05,
+      "cpt": {
+       "amount": "0.48",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "0",
+       "currency": "EUR"
+      }
+     }
+    },
+    {
+     "metadata": {
+      "campaignId": 111,
+      "searchTermText": null,
+      "searchTermSource": "AUTO",
+      "keyword": {
+       "text": "lievito",
+       "matchType": "BROAD"
+      },
+      "adGroup": {
+       "name": "Exact"
+      },
+      "countryOrRegion": "IT"
+     },
+     "totalMetrics": {
+      "impressions": 200,
+      "taps": 15,
+      "tapInstalls": 7,
+      "totalInstalls": 7,
+      "totalNewDownloads": 7,
+      "localSpend": {
+       "amount": "28.00",
+       "currency": "EUR"
+      },
+      "ttr": 0.075,
+      "cpt": {
+       "amount": "1.87",
+       "currency": "EUR"
+      },
+      "totalAvgCPI": {
+       "amount": "4.00",
+       "currency": "EUR"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "insights/apps/impression-share/query": {
+  "result": {
+   "rows": [
+    {
+     "week": "2026-10-25",
+     "appName": "Acme",
+     "promotedObjectId": "9876543210",
+     "countryOrRegion": "IT",
+     "searchTerm": "sourdough",
+     "lowImpressionShare": 0.4,
+     "highImpressionShare": 0.5,
+     "rank": 2,
+     "searchPopularity1to5": 4
+    },
+    {
+     "week": "2026-11-01",
+     "appName": "Acme",
+     "promotedObjectId": "9876543210",
+     "countryOrRegion": "IT",
+     "searchTerm": "sourdough",
+     "lowImpressionShare": 0.5,
+     "highImpressionShare": 0.6,
+     "rank": 1,
+     "searchPopularity1to5": 4
+    },
+    {
+     "week": "2026-11-01",
+     "appName": "Acme",
+     "promotedObjectId": "9876543210",
+     "countryOrRegion": "IT",
+     "searchTerm": "lievito madre",
+     "lowImpressionShare": 0.1,
+     "highImpressionShare": 0.2,
+     "rank": 5,
+     "searchPopularity1to5": 2
+    }
+   ]
+  },
+  "pagination": {
+   "offset": 0,
+   "pageSize": 3,
+   "totalCount": 3
+  }
+ }
+}

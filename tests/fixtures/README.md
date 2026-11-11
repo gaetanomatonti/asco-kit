@@ -4,3 +4,6 @@ Shaped like Apple's answers and trimmed; the apps in the search are made up:
   `appstore.summary` keeps. Acme (9876543210) is at 140.
 - `ads-popularity.json`: Apple Ads `POST /v1/insights/apps/search-term-popularity/query`, week of
   2026-10-11, IT and US, terms cucina, sourdough, recipes, ricette veloci, slow cooking (only two listed).
+- `ads-campaigns.json`: Apple Ads Platform API answers per endpoint (keyword and target CPA suggestions, campaigns,
+  campaign, keyword and search term reports, impression share) for Acme in Italy, written after the response models
+  in Apple's documentation (developer.apple.com/documentation/apple-ads-platform-api), not captured from an account.
