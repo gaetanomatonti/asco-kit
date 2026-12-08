@@ -1,4 +1,4 @@
-"""Apple Ads Platform API, read only: search term popularity and the other insights, keyword suggestions, campaigns
+"""Apple Ads Platform API: search term popularity and the other insights, keyword suggestions, campaigns
 and their reports (asco/campaigns.py shapes those).
 
 https://developer.apple.com/documentation/apple-ads-platform-api
@@ -12,10 +12,11 @@ https://developer.apple.com/documentation/apple-ads-platform-api
 - Paced by the RateLimit-* headers; a 429 waits for Retry-After, doubling up to 16 s.
 """
 import datetime as dt
+import http.client as http_errors
 import json
 import time
 
-from . import asc, http, keys
+from . import http, keys
 
 API = "https://api.ads.apple.com/v1/"
 TOKEN = "https://appleid.apple.com/auth/oauth2/token"
@@ -26,6 +27,30 @@ PAGE = 5000
 
 class WriteRefused(RuntimeError):
     pass
+
+
+class Unknown(RuntimeError):
+    """A write that got no clear answer: it may or may not have been applied."""
+
+
+def segments(path):
+    """The path's parts, or None when it holds anything but plain segments (a query string, "..", an empty part)."""
+    parts = path.strip("/").split("/")
+    return parts if all(part and part != ".." and not set(part) & set("?#\\ ") for part in parts) else None
+
+
+def is_read(method, path):
+    """GETs, and POSTs to an endpoint whose last segment is "query"."""
+    parts = segments(path)
+    return parts is not None and (method == "GET" or (method == "POST" and parts[-1] == "query"))
+
+
+def allowed(allow, method, path):
+    """Whether (method, path) is one of `allow`'s pairs; a pair's "{id}" stands for one segment of digits."""
+    parts = segments(path)
+    return parts is not None and any(
+        m == method and len(p.split("/")) == len(parts)
+        and all(b.isdigit() if a == "{id}" else a == b for a, b in zip(p.split("/"), parts)) for m, p in allow)
 
 
 def client_secret(account, now):
@@ -81,11 +106,13 @@ class Ads:
     # Requests
 
     def request(self, method, path, body=None):
-        reads = method == "GET" or (method == "POST" and path.rstrip("/").endswith("/query"))
-        if not reads and not asc.allowed(self.allow, method, path.strip("/")):
-            raise WriteRefused(f"{method} {path}: asco-kit only reads from Apple Ads")
+        reads = is_read(method, path)
+        if not reads and not allowed(self.allow, method, path):
+            raise WriteRefused(f"{method} {path}: asco-kit doesn't send this to Apple Ads")
+        if not reads:
+            return self.write(method, path, body)
         wait, refreshed = 2, False
-        for _ in range(6 if reads else 1):
+        for _ in range(6):
             response = http.call(self.opener, method, API + path.lstrip("/"), json_body=body, headers={
                 "Authorization": f"Bearer {self.access_token()}",
                 "X-AP-Context": f"adAccountId={self.account['account_id']}"})
@@ -96,13 +123,27 @@ class Ads:
                 self.sleep(float(response.header("Retry-After") or response.header("RateLimit-Reset") or wait))
                 wait = min(wait * 2, 16)
                 continue
-            if response.status not in ((200,) if reads else (200, 201)):
+            if response.status != 200:
                 raise RuntimeError(f"{method} {path}: {response.status} {describe(response.body)}")
             if response.header("RateLimit-Remaining") == "0":
                 self.sleep(float(response.header("RateLimit-Reset") or 1))
             return response.body
-        raise RuntimeError(f"{method} {path}: " + ("still rate limited after several waits" if reads else
-                                                   "not sent (rate limited or signed out); nothing was changed"))
+        raise RuntimeError(f"{method} {path}: still rate limited after several waits")
+
+    def write(self, method, path, body):
+        """One attempt, never a second: a write that got no clear answer may have landed. A refusal (4xx) raises
+        RuntimeError and changed nothing; anything else that isn't a 2xx, or no answer at all, raises Unknown."""
+        token = self.access_token()  # signing in first: a failure here is before anything was sent
+        try:
+            response = http.call(self.opener, method, API + path.lstrip("/"), json_body=body, headers={
+                "Authorization": f"Bearer {token}", "X-AP-Context": f"adAccountId={self.account['account_id']}"})
+        except (OSError, http_errors.HTTPException, RuntimeError) as error:
+            raise Unknown(f"{method} {path}: no answer ({error}); it may have been applied, read the state again")
+        if 200 <= response.status < 300:
+            return response.body if isinstance(response.body, dict) else {}
+        if 400 <= response.status < 500:
+            raise RuntimeError(f"{method} {path}: {response.status} {describe(response.body)}; nothing was changed")
+        raise Unknown(f"{method} {path}: {response.status}; it may have been applied, read the state again")
 
     def query(self, path, body, page_size=None):
         """Every row of a /query endpoint, page after page. Reports keep theirs in result.rows, resources and

@@ -9,11 +9,17 @@ https://developer.apple.com/documentation/apple-ads-platform-api (read on 2026-1
   keyword's text and match type can't change: a different match is a new keyword. Keywords and negative keywords are
   added in one bulk request each, all or nothing (`allowPartialSuccess` false).
 - An ad group's bid lives in its bid strategy, and Apple wants the strategy's type and goal sent along with it.
-- Money goes as Apple's decimal strings in the account's currency. A bid above MAX_BID or a daily budget above
-  MAX_BUDGET is refused unless forced: a typo here spends real money.
-- Writes are never retried: a request that timed out may have landed. Read the state again instead.
+- Money goes as Apple's decimal strings in the account's currency, with at most two decimals. A bid above
+  MAX_BID or a daily budget above MAX_BUDGET (bare numbers, whatever the currency) is refused unless forced: a
+  typo here spends real money.
+- Writes are never retried: a request that got no clear answer may have landed, and is reported as unknown.
+- The confirmation is a prompt, not a lock: the Apple Ads key signs without asking, so the prompt (writer())
+  guards this command, not the key. Another program running as the same user isn't stopped by it.
 """
-from . import ads, campaigns
+import decimal
+import unicodedata
+
+from . import ads, campaigns, keys
 
 # The only writes the Apple Ads client may send for these actions ("{id}" stands for one id).
 WRITES = (("PUT", "campaigns/{id}"), ("PUT", "adgroups/{id}"), ("PUT", "keywords/{id}"),
@@ -23,12 +29,45 @@ NEGATIVE_MATCHES = ("EXACT", "BROAD", "PHRASE")
 MAX_BID, MAX_BUDGET = 3.0, 20.0
 
 
+def amount(text, ceiling, what, force=False):
+    """A money amount as a Decimal with two decimals. Refused: anything that isn't a plain positive number of at
+    most two decimals (so what is shown is what is sent), and anything above `ceiling` unless forced. The ceilings
+    are bare numbers in the ad account's currency."""
+    try:
+        value = decimal.Decimal(str(text))
+    except decimal.InvalidOperation:
+        raise RuntimeError(f"{what} {text!r}: not an amount")
+    if not value.is_finite() or value <= 0 or value != value.quantize(decimal.Decimal("0.01")):
+        raise RuntimeError(f"{what} {text}: a positive amount with at most two decimals, like 1.20")
+    if value > decimal.Decimal(str(ceiling)) and not force:
+        raise RuntimeError(f"{what} {value}: above {ceiling:.2f}; --force sends a higher one")
+    return value.quantize(decimal.Decimal("0.01"))
+
+
+def same(current, value):
+    """Whether the amount Apple has (a float or None) is already `value`."""
+    return current is not None and decimal.Decimal(str(current)).quantize(decimal.Decimal("0.01")) == value
+
+
 def money(value, currency):
+    if not currency:
+        raise RuntimeError("no currency read for this bid or budget, so it can't be sent")
     return {"amount": f"{value:.2f}", "currency": currency}
 
 
 def clean(term):
-    return " ".join(term.lower().split())
+    """A term as Apple compares it, near enough: one form of each accented letter, no case, single spaces."""
+    return " ".join(unicodedata.normalize("NFC", term).casefold().split())
+
+
+def pick(rows, wanted, kind, where):
+    """The one row `wanted` names: its ID or its whole name first, part of its name only when neither matches."""
+    exact = [row for row in rows if str(row["id"]) == wanted or (row["name"] or "").casefold() == wanted.casefold()]
+    found = exact or [row for row in rows if wanted.casefold() in (row["name"] or "").casefold()]
+    if len(found) != 1:
+        raise RuntimeError(f"{where}: {len(found)} {kind}s match {wanted!r}"
+                           + (": " + ", ".join(str(row["name"]) for row in found) if found else ""))
+    return found[0]
 
 
 def adgroups(client, campaign_id):
@@ -38,7 +77,8 @@ def adgroups(client, campaign_id):
     return [{"id": g.get("id"), "name": g.get("name"), "status": g.get("status"),
              "bid": campaigns.amount((g.get("bidStrategy") or {}).get("bid")),
              "currency": ((g.get("bidStrategy") or {}).get("bid") or {}).get("currency"),
-             "strategy": g.get("bidStrategy") or {}} for g in rows if not g.get("deleted")]
+             "strategy": g.get("bidStrategy") or {}} for g in rows
+            if not g.get("deleted") and g.get("campaignId") in (None, campaign_id)]  # Apple's filter, checked
 
 
 def keywords(client, adgroup_id):
@@ -46,7 +86,8 @@ def keywords(client, adgroup_id):
     rows = client.query("keywords/query", {"filters": [{"field": "adGroupId", "operator": "EQUALS", "value": adgroup_id}]},
                         page_size=1000)
     return [{"id": k.get("id"), "text": clean(k.get("text") or ""), "match": k.get("matchType"), "status": k.get("status"),
-             "bid": campaigns.amount(k.get("bid"))} for k in rows if not k.get("deleted")]
+             "bid": campaigns.amount(k.get("bid"))} for k in rows
+            if not k.get("deleted") and k.get("adGroupId") in (None, adgroup_id)]
 
 
 def negatives(client, field, owner_id):
@@ -60,13 +101,12 @@ def negatives(client, field, owner_id):
 
 
 def one_adgroup(client, campaign, name):
-    """The campaign's ad group called `name` (its ID, or part of its name); the only one when no name is given."""
+    """The campaign's ad group `name` names (pick()); the only one when no name is given."""
     found = adgroups(client, campaign["id"])
     if name:
-        wanted = name.lower()
-        found = [g for g in found if str(g["id"]) == wanted or wanted in (g["name"] or "").lower()]
+        return pick(found, name, "ad group", campaign["name"])
     if len(found) != 1:
-        raise RuntimeError(f"{campaign['name']}: {len(found)} ad groups match {name!r}; say which with --adgroup")
+        raise RuntimeError(f"{campaign['name']}: {len(found)} ad groups; say which with --adgroup")
     return found[0]
 
 
@@ -103,32 +143,29 @@ def status_plan(client, campaign, status, adgroup=None, keyword=None, match=None
 
 
 def bid_plan(client, campaign, value, adgroup=None, keyword=None, match=None, force=False):
-    """A keyword's bid, or an ad group's default bid when no keyword is named."""
-    if value <= 0 or (value > MAX_BID and not force):
-        raise RuntimeError(f"bid {value:.2f}: above {MAX_BID:.2f} (or not positive); --force sends a higher one")
+    """A keyword's bid, or an ad group's default bid when no keyword is named (manual bidding only: with another
+    strategy the bid isn't the person's to set)."""
+    value = amount(value, MAX_BID, "bid", force)
     if keyword:
         return [change(f"bid of {k['text']} ({k['match']}) in {group['name']}", k["bid"] if k["bid"] is not None
-                       else f"ad group's ({group['bid']})", value, "PUT", f"keywords/{k['id']}",
+                       else f"ad group's ({group['bid']})", f"{value}", "PUT", f"keywords/{k['id']}",
                        {"bid": money(value, group["currency"] or campaign["currency"])})
-                for group, k in matching(client, campaign, adgroup, keyword, match) if k["bid"] != value]
+                for group, k in matching(client, campaign, adgroup, keyword, match) if not same(k["bid"], value)]
     group = one_adgroup(client, campaign, adgroup)
     strategy = group["strategy"]
-    if not strategy.get("bidStrategyType") or not strategy.get("bidStrategyGoal"):
-        raise RuntimeError(f"{group['name']}: no bid strategy read, so its bid can't be changed here")
-    body = {"bidStrategy": {"bidStrategyType": strategy["bidStrategyType"], "bidStrategyGoal": strategy["bidStrategyGoal"],
-                            "bid": money(value, group["currency"] or campaign["currency"])}}
-    return [] if group["bid"] == value else [change(f"default bid of ad group {group['name']}", group["bid"], value,
-                                                    "PUT", f"adgroups/{group['id']}", body)]
+    if strategy.get("bidStrategyType") != "MANUAL_CPT" or not strategy.get("bidStrategyGoal"):
+        raise RuntimeError(f"{group['name']}: its bid strategy is {strategy.get('bidStrategyType')}, not manual: "
+                           "its bid can't be changed here")
+    body = {"bidStrategy": {**strategy, "bid": money(value, group["currency"] or campaign["currency"])}}
+    return [] if same(group["bid"], value) else [change(f"default bid of ad group {group['name']}", group["bid"],
+                                                        f"{value}", "PUT", f"adgroups/{group['id']}", body)]
 
 
 def budget_plan(campaign, value, force=False):
-    if value <= 0 or (value > MAX_BUDGET and not force):
-        raise RuntimeError(f"daily budget {value:.2f}: above {MAX_BUDGET:.2f} (or not positive); --force sends a higher one")
-    if not campaign.get("currency"):
-        raise RuntimeError(f"{campaign['name']}: no daily budget read, so its currency is unknown")
-    if campaign["budget"] == value:
+    value = amount(value, MAX_BUDGET, "daily budget", force)
+    if same(campaign["budget"], value):
         return []
-    return [change(f"daily budget of campaign {campaign['name']} ({campaign['currency']})", campaign["budget"], value,
+    return [change(f"daily budget of campaign {campaign['name']} ({campaign['currency']})", campaign["budget"], f"{value}",
                    "PUT", f"campaigns/{campaign['id']}", {"dailyBudget": {"value": money(value, campaign["currency"])}})]
 
 
@@ -141,11 +178,15 @@ def add_plan(client, campaign, terms, adgroup=None, match="EXACT", bid=None, for
     ad group's."""
     if match not in MATCHES:
         raise RuntimeError(f"match is one of {', '.join(MATCHES)}")
-    if bid is not None and (bid <= 0 or (bid > MAX_BID and not force)):
-        raise RuntimeError(f"bid {bid:.2f}: above {MAX_BID:.2f} (or not positive); --force sends a higher one")
+    bid = amount(bid, MAX_BID, "bid", force) if bid is not None else None
     group = one_adgroup(client, campaign, adgroup)
-    held = {(k["text"], k["match"]) for k in keywords(client, group["id"])}
-    new = [term for term in dict.fromkeys(clean(t) for t in terms) if term and (term, match) not in held]
+    held = {(k["text"], k["match"]): k["status"] for k in keywords(client, group["id"])}
+    wanted = [term for term in dict.fromkeys(clean(t) for t in terms) if term]
+    paused = [term for term in wanted if held.get((term, match)) == "PAUSED"]
+    if paused:
+        raise RuntimeError(f"{group['name']} already holds, paused: {', '.join(paused)}. Enable them instead "
+                           "(asco ads enable … --keyword), and add the others")
+    new = [term for term in wanted if (term, match) not in held]
     if not new:
         return []
     items = [{"adGroupId": group["id"], "text": term, "matchType": match, "status": "ENABLED",
@@ -173,20 +214,45 @@ def negative_plan(client, campaign, terms, adgroup=None, match="EXACT"):
                    "negative-keywords/bulk-create", bulk(items))]
 
 
+def describe(plan):
+    """One sentence for the confirmation prompt: every change when they are few, else the first and the count."""
+    said = [f"{row['what']}: {row['before']} → {row['after']}" for row in plan]
+    return "; ".join(said) if len(said) <= 2 else f"{said[0]}; and {len(said) - 1} more changes"
+
+
+def writer(account, plan):
+    """A client that may send the plan's writes, made only after the person at this Mac confirmed them (Touch ID
+    or the login password). The Apple Ads key itself doesn't ask: this prompt is what stands between a command
+    and a change, so nothing else here builds such a client."""
+    keys.confirm(f"change Apple Ads: {describe(plan)}"[:400])
+    return ads.Ads(account, allow=WRITES)
+
+
 def apply(client, plan):
-    """Sends the plan's requests in order and stops at the first that fails: [{what, done, error}] of those sent."""
+    """Sends the plan's requests in order and stops at the first that isn't clearly done:
+    [{what, state: done | failed | unknown, error}] of those sent. failed: Apple refused, nothing changed. unknown:
+    no clear answer, it may have been applied."""
     out = []
     for row in plan:
+        state, problem = "done", None
         try:
             answer = client.request(row["method"], row["path"], row["body"])
-            failed = [item for item in (answer.get("result") or []) if isinstance(item, dict) and item.get("success") is False] \
-                if row["path"].endswith("bulk-create") else []
-            problem = "; ".join(ads.describe(item) if item.get("error") else str(item) for item in failed) or None
-            if answer.get("error") and not problem:
-                problem = ads.describe(answer)
+            if row["path"].endswith("bulk-create"):
+                items, sent = answer.get("result"), len(row["body"]["items"])
+                if not isinstance(items, list) or len(items) != sent:
+                    state, problem = "unknown", "Apple's answer doesn't list every item; read the state again"
+                else:
+                    bad = [item for item in items if not isinstance(item, dict) or item.get("success") is False
+                           or item.get("error")]
+                    if bad:
+                        state, problem = "failed", "; ".join(ads.describe(item) for item in bad)
+            elif answer.get("error"):
+                state, problem = "failed", ads.describe(answer)
+        except ads.Unknown as error:
+            state, problem = "unknown", str(error)
         except RuntimeError as error:
-            problem = str(error)
-        out.append({"what": row["what"], "done": problem is None, "error": problem})
-        if problem:
+            state, problem = "failed", str(error)
+        out.append({"what": row["what"], "state": state, "done": state == "done", "error": problem})
+        if state != "done":
             break
     return out

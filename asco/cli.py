@@ -1529,7 +1529,7 @@ def cmd_assets(args):
         print(f"Done. It goes to App Review with {where['label']}, submitted in App Store Connect.")
 
 
-# Apple Ads (asco/campaigns.py): keyword ideas and what they cost, campaigns and their reports, read only.
+# Apple Ads (asco/campaigns.py): keyword ideas and what they cost, campaigns and their reports; asco/manage.py changes them.
 
 def latest_ranks(database, app_id, days=7):
     """{(term, country): rank or None} of the app's last recorded place for each term, within `days`."""
@@ -1734,14 +1734,23 @@ def ads_overlap(args, app, client):
         print("\norganic –: not in the history (untracked terms); --rank reads their places now, one search each")
 
 
+# What each change reads besides --campaign: anything else given is refused, so a misplaced word never widens it.
+ADS_CHANGE_INPUTS = {"pause": ("adgroup", "keyword", "match"), "enable": ("adgroup", "keyword", "match"),
+                     "bid": ("adgroup", "keyword", "match", "amount", "force"), "budget": ("amount", "force"),
+                     "add": ("terms", "adgroup", "match", "amount", "force"), "negative": ("terms", "adgroup", "match")}
+
+
 def ads_change(args, app, client):
     """pause, enable, bid, budget, add, negative: the plan of one campaign's changes, and with --apply the changes."""
+    action = args.action
+    given = [name for name in ("terms", "adgroup", "keyword", "match", "amount", "force") if getattr(args, name)]
+    unused = [name for name in given if name not in ADS_CHANGE_INPUTS[action]]
+    if unused:
+        raise RuntimeError(f"{action} doesn't take {', '.join('--' + n if n != 'terms' else 'terms' for n in unused)}"
+                           + (": name a keyword with --keyword" if "terms" in unused else ""))
     if not args.campaign:
         raise RuntimeError(f"Say which campaign with --campaign (asco ads campaigns {app.name} lists them)")
-    found = app_campaigns(args, app, client)
-    if len(found) != 1:
-        raise RuntimeError(f"{len(found)} campaigns match {args.campaign!r}: " + ", ".join(c["name"] for c in found))
-    campaign, action = found[0], args.action
+    campaign = manage.pick(campaigns.campaigns(client, app.id), args.campaign, "campaign", app.name)
     if action in ("bid", "budget") and args.amount is None:
         raise RuntimeError(f"{action} needs --amount")
     if action in ("add", "negative") and not args.terms:
@@ -1765,17 +1774,16 @@ def ads_change(args, app, client):
         if not plan:
             return print(f"{campaign['name']}: nothing to change, it is already so.")
         table(shown, ["what", "before", "after"])
-        return print("\nDry run: nothing was sent. Add --apply to send it (asks Touch ID).")
-    if not args.json:
-        table(shown, ["what", "before", "after"])
-    keys.confirm(f"change the Apple Ads campaign {campaign['name']} ({len(plan)} change{'s' if len(plan) > 1 else ''})")
-    writer = ads.Ads(client.account, allow=manage.WRITES)
-    results = manage.apply(writer, plan)
+        return print("\nDry run: nothing was sent. Add --apply to send it (asks to confirm with Touch ID or the password).")
+    # The person sees the changes before the prompt, whatever the output: on stderr when stdout is JSON.
+    for row in shown:
+        print(f"{row['what']}: {row['before']} → {row['after']}", file=sys.stderr if args.json else sys.stdout)
+    results = manage.apply(manage.writer(client.account, plan), plan)
     if args.json:
         print(json.dumps({"campaign": campaign["name"], "applied": True, "results": results}, indent=2, ensure_ascii=False))
     else:
         for result in results:
-            print(("done: " if result["done"] else "FAILED: ") + result["what"] + (f" ({result['error']})" if result["error"] else ""))
+            print(f"{result['state']}: {result['what']}" + (f" ({result['error']})" if result["error"] else ""))
         if len(results) < len(plan):
             print(f"{len(plan) - len(results)} later changes were not sent.")
     return 0 if all(result["done"] for result in results) and len(results) == len(plan) else 1
@@ -2209,8 +2217,8 @@ def parser():
     sub = command("ads", cmd_ads,
                   "Apple Ads for an app: keywords (ideas, popularity, organic place, bids), cpa (target CPA per "
                   "country), campaigns, report (per ad group, keyword or search term), share (impression share), "
-                  "overlap (paid against organic search). Changes to one --campaign, dry runs until --apply (Touch "
-                  "ID): pause | enable (the campaign, or its --adgroup, or a --keyword), bid --amount (a --keyword, "
+                  "overlap (paid against organic search). Changes to one --campaign, dry runs until --apply (which "
+                  "asks to confirm): pause | enable (the campaign, or its --adgroup, or a --keyword), bid --amount (a --keyword, "
                   "or an --adgroup's default), budget --amount (daily), add <terms> (keywords), negative <terms>")
     sub.add_argument("action", choices=tuple(ADS_ACTIONS))
     sub.add_argument("app")
@@ -2221,13 +2229,13 @@ def parser():
     sub.add_argument("--match", choices=("exact", "broad", "phrase", "EXACT", "BROAD", "PHRASE"),
                      help="pause, enable, bid: only the keyword with this match (default: every match of it); add, "
                           "negative: the match of the new terms (default exact; phrase only for negative)")
-    sub.add_argument("--amount", type=float, help="bid, budget: the new amount in the account's currency; add: the "
+    sub.add_argument("--amount", help="bid, budget: the new amount in the account's currency; add: the "
                                                   "new keywords' bid (default: the ad group's)")
     sub.add_argument("--force", action="store_true",
                      help=f"bid, budget, add: allow a bid above {manage.MAX_BID:.2f} or a daily budget above "
                           f"{manage.MAX_BUDGET:.2f}")
-    sub.add_argument("--apply", action="store_true", help="changes: send them to Apple Ads (asks Touch ID); without "
-                                                          "it a dry run")
+    sub.add_argument("--apply", action="store_true", help="changes: send them to Apple Ads, after a prompt to "
+                                                          "confirm (Touch ID or the password); without it a dry run")
     sub.add_argument("--country", help="comma-separated (default: the app's countries)")
     sub.add_argument("--campaign", help="campaigns, report, overlap: one campaign, its ID or part of its name")
     sub.add_argument("--days", type=int, default=30, help="campaigns, report, overlap: the last N full days (default 30)")

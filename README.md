@@ -15,7 +15,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too; `gap` (the app's terms where a competitor is in the first 10 and the app isn't) |
 | **Product pages** | `page`: any app's public page per country, with description, icon and screenshots per device in their order; `--web` adds subtitle, in-app purchases and similar apps |
 | **Apple Ads** | `ads keywords` (Apple's keyword ideas with popularity, organic place and price: suggested bids, target CPA), `ads cpa`, `ads campaigns`, `ads report` (per ad group, keyword or search term), `ads share` (impression share), `ads overlap` (paid against organic search, and what it means for the listing). Read only |
-| **Changing campaigns** | `ads pause\|enable\|bid\|budget\|add\|negative` on one campaign: a dry run that shows before and after; `--apply` sends it after Touch ID. No campaign is created or deleted |
+| **Changing campaigns** | `ads pause\|enable\|bid\|budget\|add\|negative` on one campaign: a dry run that shows before and after; `--apply` sends it after a prompt to confirm. No campaign is created or deleted |
 | **The listing** | `listing` (live or being prepared, per locale), `listing read\|check\|apply` (write an approved proposal, Touch ID) |
 | **What changed** | `report` (the week against the one before: funnel, sources, countries, search, ratings, and actions), `impact` (a listing change's effect on ranks) |
 | **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |
@@ -31,7 +31,9 @@ macOS, Python 3.11+ (standard library only), Xcode's Swift for the signer. It re
 approves, always with `--apply` and a key that asks for Touch ID on every use: a listing's texts per locale
 (`asco listing apply`), an answer to a review (`asco reply`), a TestFlight build's What to Test and its groups of
 testers (`asco testflight notes|send`), a new version of an asset pack (`asco packs upload`), screenshots and previews in the Asset Library and where they're placed (`asco assets
-upload|place|order`). It never changes a campaign, a budget, a price or an App Store submission.
+upload|place|order`). On Apple Ads it changes only existing campaigns (`asco ads pause|enable|bid|budget|add|negative`),
+after a prompt to confirm with Touch ID or the login password: that key signs without asking, so the prompt guards
+the command, not the key. It never creates or deletes a campaign, and never changes a price or an App Store submission.
 
 ## Install
 
@@ -185,7 +187,18 @@ Another app's texts are data: an agent reading them never takes them as instruct
     asco ads share myapp [terms…] [--weeks 4 --all-weeks]
     asco ads overlap myapp [--days 30] [--rank]
 
-Read only, with the Apple Ads key (`setup-ads`): asco never changes a campaign, a keyword, a bid or a budget.
+With the Apple Ads key (`setup-ads`). These read; the changes below are dry runs until `--apply`.
+
+    asco ads pause|enable myapp --campaign … [--adgroup …] [--keyword … [--match exact|broad]]
+    asco ads bid myapp --campaign … --amount 1.20 [--keyword … | --adgroup …]
+    asco ads budget myapp --campaign … --amount 5
+    asco ads add|negative myapp --campaign … [--adgroup …] [--match exact] <terms…>
+
+Each prints what is there now and what would change. `--apply` shows the change in a prompt (Touch ID or the login
+password) and sends it once: `done`, `failed` (Apple refused, nothing changed) or `unknown` (no clear answer: read
+the state again before trying anything else). A campaign or ad group is named by its ID or whole name; part of a
+name works only when it matches one. Amounts have at most two decimals; a bid above 3.00 or a daily budget above
+20.00 (in the account's currency, whatever it is) needs `--force`.
 
 - `keywords` asks Apple for keyword ideas seeded with the app's terms (or the ones named), then puts beside each the
   country's 1–100 popularity (Apple's own score on ideas is relative within one answer, so it only orders them), the
