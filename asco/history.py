@@ -42,6 +42,16 @@ CREATE TABLE IF NOT EXISTS acquisition (
     engagement TEXT NOT NULL, preorder INTEGER NOT NULL, source TEXT NOT NULL, source_info TEXT NOT NULL,
     campaign TEXT NOT NULL, page TEXT NOT NULL, device TEXT NOT NULL, territory TEXT NOT NULL, counts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS acquisition_day ON acquisition (app_id, report, day);
+CREATE TABLE IF NOT EXISTS sessions (
+    app_id INTEGER NOT NULL, instance_id TEXT NOT NULL, day TEXT NOT NULL, version TEXT NOT NULL, device TEXT NOT NULL,
+    source TEXT NOT NULL, download_day TEXT NOT NULL, territory TEXT NOT NULL, sessions INTEGER NOT NULL,
+    seconds INTEGER NOT NULL, devices INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_day ON sessions (app_id, day);
+CREATE TABLE IF NOT EXISTS installs (
+    app_id INTEGER NOT NULL, instance_id TEXT NOT NULL, day TEXT NOT NULL, event TEXT NOT NULL, kind TEXT NOT NULL,
+    version TEXT NOT NULL, device TEXT NOT NULL, source TEXT NOT NULL, download_day TEXT NOT NULL,
+    territory TEXT NOT NULL, counts INTEGER NOT NULL, devices INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS installs_day ON installs (app_id, day);
 CREATE TABLE IF NOT EXISTS demand (
     term TEXT NOT NULL, country TEXT NOT NULL, day TEXT NOT NULL, prefix INTEGER, position INTEGER, estimate INTEGER NOT NULL,
     PRIMARY KEY (term, country, day));
@@ -267,6 +277,86 @@ def save_crash_counts(database, app_id, instance, access, rows):
             app_id, instance["id"], row["day"], row["version"], row["device"], row["system"], row["crashes"], row["devices"]))
     database.execute("INSERT INTO analytics_instances VALUES (?, ?, ?, ?, ?)",
                      (app_id, instance["id"], access, instance.get("day"), now()))
+
+
+def save_usage(database, app_id, instance, access, report, rows):
+    """An App Sessions ("sessions") or Installation and Deletion ("installs") report instance's rows, once (read
+    back per day from the latest instance, never summed)."""
+    for row in rows:
+        if report == "sessions":
+            database.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+                app_id, instance["id"], row["day"], row["version"], row["device"], row["source"], row["download_day"],
+                row["territory"], row["sessions"], row["seconds"], row["devices"]))
+        else:
+            database.execute("INSERT INTO installs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+                app_id, instance["id"], row["day"], row["event"], row["kind"], row["version"], row["device"],
+                row["source"], row["download_day"], row["territory"], row["counts"], row["devices"]))
+    database.execute("INSERT INTO analytics_instances VALUES (?, ?, ?, ?, ?)",
+                     (app_id, instance["id"], access, instance.get("day"), now()))
+
+
+USAGE_GROUPS = ("source", "territory", "device", "version")
+# How long after the download a session happened, in days: the day itself, the first week, and so on.
+AGES = (("day 0", 0, 0), ("days 1-6", 1, 6), ("days 7-29", 7, 29), ("day 30+", 30, 100000))
+
+
+def latest(table):
+    """SQL: for each day of `table`, the report instance to read it from (the latest; instances restate days)."""
+    return f"""
+        WITH ranked AS (
+            SELECT t.day, t.instance_id,
+                   ROW_NUMBER() OVER (PARTITION BY t.day ORDER BY i.day DESC, i.access = 'ONGOING' DESC,
+                                      i.read_at DESC) AS position
+            FROM (SELECT DISTINCT day, instance_id FROM {table} WHERE app_id = :app) t
+            JOIN analytics_instances i ON i.app_id = :app AND i.instance_id = t.instance_id)"""
+
+
+def usage(database, app_id, days=None, by=None):
+    """Per day (and per `by`): devices that opened the app, sessions and their seconds, devices that installed it
+    for the first time or again, and devices that deleted it. A device counts once per row of Apple's report
+    (version, source, download day, territory): on one day that is one device, across days the same device counts
+    again, so sum sessions over days, never devices."""
+    if by is not None and by not in USAGE_GROUPS:
+        raise ValueError(f"by is one of {', '.join(USAGE_GROUPS)}")
+    group, args = (f", t.{by}" if by else ""), {"app": app_id, "since": since(days)}
+    opened = database.execute(f"""{latest("sessions")}
+        SELECT t.day{group}, SUM(t.devices) AS active_devices, SUM(t.sessions) AS sessions, SUM(t.seconds) AS seconds
+        FROM sessions t JOIN ranked r ON r.day = t.day AND r.instance_id = t.instance_id AND r.position = 1
+        WHERE t.app_id = :app AND t.day >= :since GROUP BY t.day{group}""", args).fetchall()
+    changed = database.execute(f"""{latest("installs")}
+        SELECT t.day{group},
+               SUM(CASE WHEN t.event = 'Install' AND t.kind IN ('First-time download', 'Redownload') THEN t.devices
+                        ELSE 0 END) AS installs,
+               SUM(CASE WHEN t.event = 'Delete' THEN t.devices ELSE 0 END) AS deletions
+        FROM installs t JOIN ranked r ON r.day = t.day AND r.instance_id = t.instance_id AND r.position = 1
+        WHERE t.app_id = :app AND t.day >= :since GROUP BY t.day{group}""", args).fetchall()
+    empty = {"active_devices": 0, "sessions": 0, "seconds": 0, "installs": 0, "deletions": 0}
+    out = {}
+    for row in [*opened, *changed]:
+        row = dict(row)
+        key = (row["day"], row.get(by) if by else None)
+        out.setdefault(key, {"day": row["day"], **({by: row[by]} if by else {}), **empty}).update(
+            {name: value for name, value in row.items() if name in empty})
+    return [out[key] for key in sorted(out, key=lambda k: (k[0], k[1] or ""))]
+
+
+def retention(database, app_id, days=None, by=None):
+    """Per age of the install (and per `by`): how many device-days of use and sessions happened that long after
+    the download. A device-day is one device on one day: ten of them at "days 7-29" are ten visits by people who
+    had the app for at least a week, whoever they were. Sessions with no download day (a device that got the app
+    before the reports began, or another way) are under "unknown"."""
+    if by is not None and by not in USAGE_GROUPS:
+        raise ValueError(f"by is one of {', '.join(USAGE_GROUPS)}")
+    group = f", t.{by}" if by else ""
+    cases = " ".join(f"WHEN julianday(t.day) - julianday(t.download_day) BETWEEN {low} AND {high} THEN '{name}'"
+                     for name, low, high in AGES)
+    rows = database.execute(f"""{latest("sessions")}
+        SELECT CASE WHEN t.download_day = '' THEN 'unknown' {cases} ELSE 'unknown' END AS age{group},
+               SUM(t.devices) AS device_days, SUM(t.sessions) AS sessions, SUM(t.seconds) AS seconds
+        FROM sessions t JOIN ranked r ON r.day = t.day AND r.instance_id = t.instance_id AND r.position = 1
+        WHERE t.app_id = :app AND t.day >= :since GROUP BY age{group}""", {"app": app_id, "since": since(days)}).fetchall()
+    order = {name: index for index, (name, _, _) in enumerate(AGES)}
+    return sorted((dict(row) for row in rows), key=lambda row: ((row.get(by) or "") if by else "", order.get(row["age"], 99)))
 
 
 def crash_counts(database, app_id, days=None):

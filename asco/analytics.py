@@ -33,6 +33,10 @@ CATEGORY = "APP_STORE_ENGAGEMENT"
 ACQUISITION = {"downloads": ("COMMERCE", "App Downloads Standard"),
                "downloads_detailed": ("COMMERCE", "App Downloads Detailed"),
                "engagement_detailed": (CATEGORY, REPORT + " Detailed")}
+# What people do after the download: sessions with the day the app was downloaded (so how long people keep
+# opening it), installs and deletions. Only devices whose owner shares analytics with developers.
+USAGE = {"sessions": ("APP_USAGE", "App Sessions Standard"),
+         "installs": ("APP_USAGE", "App Store Installation and Deletion Standard")}
 # App Store crashes per day, version, device and system (asco/crashes.py has the logs).
 CRASHES = ("APP_USAGE", "App Crashes")
 # The columns kept, from the standard report.
@@ -73,8 +77,8 @@ def items(client, path, params):
 
 
 def reports(client, request_id):
-    """(the standard Discovery and Engagement report's id or None, {name: id} of the ACQUISITION reports and
-    "crashes") Apple has made for the request so far: each category listed once."""
+    """(the standard Discovery and Engagement report's id or None, {name: id} of the ACQUISITION and USAGE reports
+    and "crashes") Apple has made for the request so far: each category listed once."""
     engagement, found = None, {}
     for category in sorted({CATEGORY, CRASHES[0]} | {category for category, _ in ACQUISITION.values()}):
         for item in items(client, f"v1/analyticsReportRequests/{request_id}/reports",
@@ -83,6 +87,7 @@ def reports(client, request_id):
             if category == CATEGORY and name.startswith(REPORT) and "Detailed" not in name:
                 engagement = item["id"]
             found.update({key: item["id"] for key, (_, title) in ACQUISITION.items() if name == title})
+            found.update({key: item["id"] for key, (kind, title) in USAGE.items() if (category, name) == (kind, title)})
             if (category, name) == CRASHES:
                 found["crashes"] = item["id"]
     return engagement, found
@@ -161,5 +166,26 @@ def crash_rows(app_id, raw_rows):
     """The app's rows of the App Crashes report: per day, version, device and system, crashes and devices."""
     return [{"day": row.get("Date"), "version": row.get("App Version") or "", "device": row.get("Device") or "",
              "system": row.get("Platform Version") or "", "crashes": number(row.get("Crashes")),
+             "devices": number(row.get("Unique Devices"))}
+            for row in raw_rows if str(row.get("App Apple Identifier")) == str(app_id)]
+
+
+def session_rows(app_id, raw_rows):
+    """The app's rows of the App Sessions report: per day, version, device, where the download came from, the day
+    of the download and the territory: sessions, their seconds in total, and devices."""
+    return [{"day": row.get("Date"), "version": row.get("App Version") or "", "device": row.get("Device") or "",
+             "source": row.get("Source Type") or "", "download_day": row.get("App Download Date") or "",
+             "territory": row.get("Territory") or "", "sessions": number(row.get("Sessions")),
+             "seconds": number(row.get("Total Session Duration")), "devices": number(row.get("Unique Devices"))}
+            for row in raw_rows if str(row.get("App Apple Identifier")) == str(app_id)]
+
+
+def install_rows(app_id, raw_rows):
+    """The app's rows of the Installation and Deletion report: `event` is Install or Delete, `kind` the download
+    type of an install (first-time download, redownload, update, restore)."""
+    return [{"day": row.get("Date"), "event": row.get("Event") or "", "kind": row.get("Download Type") or "",
+             "version": row.get("App Version") or "", "device": row.get("Device") or "",
+             "source": row.get("Source Type") or "", "download_day": row.get("App Download Date") or "",
+             "territory": row.get("Territory") or "", "counts": number(row.get("Counts")),
              "devices": number(row.get("Unique Devices"))}
             for row in raw_rows if str(row.get("App Apple Identifier")) == str(app_id)]

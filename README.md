@@ -110,7 +110,9 @@ App Store Connect: **one team key per role**, each in the `accounts.toml` sectio
 An **Admin** key is never kept. Analytics reports (impressions, page views) need a one-time request that only an
 Admin key can make: `asco reports status <app>` says if it's there; if not,
 `asco reports request <app> --key-id … --issuer-id … --p8 <temporary Admin .p8> --delete-p8`, then revoke that key.
-From then on `asco analytics <app>` and every morning's `track` read them with the Sales and Reports key.
+From then on `asco analytics <app>` and every morning's `track` read them with the Sales and Reports key. `asco usage <app>` reads
+the same request's usage reports: who opens the app after downloading it (active devices, sessions, installs and
+deletions), and with `--retention` how long after the download people still open it.
 
 Public data (ranks, search, competitors) needs no setup.
 

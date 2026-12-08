@@ -1046,6 +1046,11 @@ def record_analytics(database, app):
         if "crashes" in others:
             read(others.pop("crashes"), analytics.crash_rows,
                  lambda instance, rows: history.save_crash_counts(database, app.id, instance, access, rows))
+        # What people do after the download: sessions, installs and deletions.
+        for name, parse in (("sessions", analytics.session_rows), ("installs", analytics.install_rows)):
+            if name in others:
+                read(others.pop(name), parse, lambda instance, rows, name=name: history.save_usage(
+                    database, app.id, instance, access, name, rows))
         for name, report_id in others.items():
             read(report_id, analytics.acquisition_rows,
                  lambda instance, rows, name=name: history.save_acquisition(database, app.id, instance, access, name, rows))
@@ -1074,6 +1079,36 @@ def cmd_analytics(args):
     print("\ndownloads: first-time, not fulfilling a pre-order; preorders: pre-orders fulfilled at release (counted "
           "once, when they were made). Apple dates them in US Pacific time." +
           (" Apple leaves out rows under five people here: only the big sources show." if args.by in DETAILED else ""))
+
+
+def cmd_usage(args):
+    """Who opens the app after downloading it: active devices, sessions, installs and deletions per day, or use by
+    how long ago the app was downloaded."""
+    app = config.app(args.app)
+    database = history.connect()
+    summary = None if args.offline else record_analytics(database, app)
+    if args.retention:
+        rows = history.retention(database, app.id, args.days, args.by)
+        for row in rows:
+            row["seconds_per_session"] = round(row["seconds"] / row["sessions"]) if row["sessions"] else None
+        columns = ([args.by] if args.by else []) + ["age", "device_days", "sessions", "seconds_per_session"]
+    else:
+        rows = history.usage(database, app.id, args.days, args.by)
+        for row in rows:
+            row["seconds_per_session"] = round(row["seconds"] / row["sessions"]) if row["sessions"] else None
+        columns = ["day"] + ([args.by] if args.by else []) + ["active_devices", "sessions", "seconds_per_session",
+                                                              "installs", "deletions"]
+    if args.json:
+        print(json.dumps({"read": summary, "rows": rows}, indent=2, ensure_ascii=False))
+        return
+    if not rows:
+        print("No sessions recorded yet: Apple makes the first usage reports a few days after they're switched on.")
+        return
+    table(rows, columns)
+    print("\nOnly devices whose owner shares analytics with developers (a part of all devices), and Apple leaves out "
+          "small rows: read these as a floor and compare them with each other. "
+          + ("A device-day is one device on one day; age is the time since the download."
+             if args.retention else "Sum sessions over days, never devices: the same device counts again each day."))
 
 
 # What `--by` reads from: the detailed reports know the referring app or site and the campaign.
@@ -2035,6 +2070,16 @@ def parser():
     sub.add_argument("--by", choices=("territory", "source", "device", "page", "referrer", "campaign"),
                      help="also split by this (referrer: the app or site people came from; campaign: an App Store "
                           "link's ct=)")
+    sub.add_argument("--offline", action="store_true", help="only what the history has")
+
+    sub = command("usage", cmd_usage,
+                  "Who opens the app after downloading it: active devices, sessions, installs and deletions per day "
+                  "(Analytics reports; the Sales and Reports key)")
+    sub.add_argument("app")
+    sub.add_argument("--days", type=int, default=30)
+    sub.add_argument("--by", choices=history.USAGE_GROUPS, help="also split by this (source: where the download came from)")
+    sub.add_argument("--retention", action="store_true",
+                     help="use by how long ago the app was downloaded, instead of per day")
     sub.add_argument("--offline", action="store_true", help="only what the history has")
 
     sub = command("reports", cmd_reports,
