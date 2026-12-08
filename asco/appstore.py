@@ -41,7 +41,7 @@ def images(urls):
 
 def page(result):
     """What an app's product page shows in one country, from a Lookup result: texts, icon, screenshots per
-    device in their order. The subtitle, in-app purchases and previews aren't in this API."""
+    device in their order. The subtitle and in-app purchases aren't in this API (asco/webpage.py reads them)."""
     return {"id": result.get("trackId"), "name": result.get("trackName"), "bundleId": result.get("bundleId"),
             "seller": result.get("sellerName"), "sellerId": result.get("artistId"),
             "url": result.get("trackViewUrl"),

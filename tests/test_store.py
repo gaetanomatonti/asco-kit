@@ -1,10 +1,11 @@
 import json
+import os
 import unittest
 import urllib.parse
 from unittest import mock
 
-from asco import appstore, asc, check, config, history
-from support import Answer, Home, Opener, fixture, run
+from asco import appstore, asc, check, config, history, webpage
+from support import FIXTURES, Answer, Home, Opener, fixture, run
 
 ACME = 9876543210
 
@@ -97,6 +98,63 @@ class Pages(Home):
         self.assertEqual(code, 0)
         self.assertIn("iphone", out.splitlines()[0])
         self.assertTrue(out.splitlines()[1].rstrip().endswith("3       1"), out)
+
+
+class WebPages(Home):
+    """`asco page --web`: what only Apple's web page says. Its shape isn't documented, so a changed one is an error."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(FIXTURES, "appstore-page-it.html")) as file:
+            self.html = file.read()
+
+    def test_subtitle_purchases_and_similar_apps(self):
+        page = webpage.parse(self.html)
+        self.assertEqual(page["subtitle"], "Il diario del lievito madre")
+        self.assertTrue(page["inAppPurchases"])
+        self.assertEqual(page["purchases"], [{"name": "Acme Pro Mensile", "price": "2,99\u00a0€"},
+                                             {"name": "Acme Pro Annuale", "price": "19,99\u00a0€"}])
+        self.assertEqual([(s["id"], s["subtitle"]) for s in page["similar"]],
+                         [(1111111111, "Bake better"), (1111111112, None)])
+
+    def test_a_page_of_another_shape_is_an_error_not_a_guess(self):
+        for html in ("<html>blocked</html>",
+                     '<script id="serialized-server-data">{"data": []}</script>',
+                     '<script id="serialized-server-data">not json</script>'):
+            with self.assertRaises(RuntimeError):
+                webpage.parse(html)
+
+    def test_only_apples_address_is_asked(self):
+        self.assertEqual(webpage.address(9876543210, "IT", "https://apps.apple.com/it/app/acme/id9876543210?uo=4"),
+                         "https://apps.apple.com/it/app/acme/id9876543210")
+        self.assertEqual(webpage.address(9876543210, "IT", "https://example.com/it/app/id9876543210"),
+                         "https://apps.apple.com/it/app/id9876543210")
+
+    def test_the_command_adds_the_web_page_and_survives_one_that_fails(self):
+        self.write("apps.toml", '[acme]\nid = 9876543210\ncountries = ["IT"]\n')
+        lookup = fixture("itunes-lookup-page-it.json")
+
+        class Html(Answer):
+            def __init__(self, text):
+                self.status, self.headers, self.text = 200, {}, text.encode()
+
+        def answer(request):
+            if "itunes.apple.com" in request["url"]:
+                return Answer(200, lookup)
+            return Html(self.html) if "id9876543210" in request["url"] else Answer(404, {})
+        opener = Opener(answer)
+        store_init = appstore.Store.__init__
+        self.enterContext(mock.patch.object(appstore.Store, "__init__", lambda s, o=None, **kw: store_init(s, opener)))
+        self.enterContext(mock.patch("asco.http.default_opener", lambda: opener))
+        self.enterContext(mock.patch("time.sleep", lambda seconds: None))
+        code, out, err = run("page", "acme", "1111111111", "--country", "IT", "--web", "--json")
+        self.assertEqual(code, 0)
+        rows = json.loads(out)
+        self.assertEqual(rows[0]["web"]["subtitle"], "Il diario del lievito madre")
+        self.assertIn("undocumented", rows[0]["web"]["source"])
+        self.assertIsNone(rows[1]["web"])
+        self.assertIn("1111111111 in IT: the web page wasn't read", err)
+        self.assertNotIn("web", json.loads(run("page", "acme", "--json")[1])[0])
 
 
 class Listing(Home):

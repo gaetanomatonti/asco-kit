@@ -8,9 +8,10 @@ import functools
 import json
 import os
 import sys
+import time
 
 from . import (ads, analytics, apps, appstore, asc, assets, campaigns, check, config, crashes, hints, history, impact, keys, listing,
-               locales, packs, report, reviews, sales, schedule, suggest, testflight)
+               locales, packs, report, reviews, sales, schedule, suggest, testflight, webpage)
 
 
 def split_list(text, upper=False):
@@ -155,6 +156,8 @@ def cmd_app(args):
 
 # How many apps one Lookup asks for.
 LOOKUP_BATCH = 50
+# Seconds between two of Apple's web pages.
+WEB_PAUSE = 1
 
 
 def cmd_page(args):
@@ -168,12 +171,27 @@ def cmd_page(args):
         for start in range(0, len(ids), LOOKUP_BATCH):
             for result in store.lookup(ids[start:start + LOOKUP_BATCH], country):
                 found[result.get("trackId")] = result
-        rows += [{"country": country, **appstore.page(found[app_id])} for app_id in ids if app_id in found]
+        for app_id in ids:
+            if app_id not in found:
+                continue
+            row = {"country": country, **appstore.page(found[app_id])}
+            if args.web:
+                # Apple's web page, one per app and country: read slowly, and one that fails leaves the rest.
+                try:
+                    row["web"] = webpage.read(app_id, country, row["url"])
+                except RuntimeError as error:
+                    row["web"] = None
+                    print(f"{app_id} in {country}: the web page wasn't read ({error})", file=sys.stderr)
+                time.sleep(WEB_PAUSE)
+            rows.append(row)
         missing += [f"{app_id} in {country}" for app_id in ids if app_id not in found]
     if missing:
         print(f"Not on the App Store: {', '.join(missing)}", file=sys.stderr)
-    flat = [{**row, "iphone": len(row["screenshots"]["iphone"]), "ipad": len(row["screenshots"]["ipad"])} for row in rows]
-    output(args, rows, flat, ["country", "id", "name", "genre", "ratings", "average", "version", "iphone", "ipad"])
+    flat = [{**row, "iphone": len(row["screenshots"]["iphone"]), "ipad": len(row["screenshots"]["ipad"]),
+             "subtitle": (row.get("web") or {}).get("subtitle"),
+             "purchases": len((row.get("web") or {}).get("purchases") or [])} for row in rows]
+    output(args, rows, flat, ["country", "id", "name", "genre", "ratings", "average", "version", "iphone", "ipad"]
+           + (["subtitle", "purchases"] if args.web else []))
 
 
 def cmd_search(args):
@@ -1900,6 +1918,9 @@ def parser():
                   "Any app's public product page per country: texts, icon and screenshots per device in their "
                   "order (iTunes Lookup; no subtitle, in-app purchases or previews)")
     sub.add_argument("apps", nargs="+", metavar="app", help="names from apps.toml or App Store IDs")
+    sub.add_argument("--web", action="store_true",
+                     help="also read each app's web page (one request per app and country): subtitle, in-app "
+                          "purchases with prices, similar apps. Not an API: it can stop working")
     sub.add_argument("--country", help="comma-separated, e.g. IT,US (default: the app's when one followed app "
                                        "is named, else US)")
 

@@ -13,7 +13,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Search demand** | `popularity` (Apple Ads' 1–100 per term), `demand` (an estimate from the App Store's autocomplete for terms Apple doesn't list), `backfill` (a year of popularity) |
 | **Keywords** | `keywords add\|remove\|list`, `keywords suggest` (candidates scored by demand over difficulty, and a keywords field built from them), `check`, `locales` (which languages each country searches) |
 | **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too; `gap` (the app's terms where a competitor is in the first 10 and the app isn't) |
-| **Product pages** | `page`: any app's public page per country, with description, icon and screenshots per device in their order |
+| **Product pages** | `page`: any app's public page per country, with description, icon and screenshots per device in their order; `--web` adds subtitle, in-app purchases and similar apps |
 | **Apple Ads** | `ads keywords` (Apple's keyword ideas with popularity, organic place and price: suggested bids, target CPA), `ads cpa`, `ads campaigns`, `ads report` (per ad group, keyword or search term), `ads share` (impression share), `ads overlap` (paid against organic search, and what it means for the listing). Read only |
 | **The listing** | `listing` (live or being prepared, per locale), `listing read\|check\|apply` (write an approved proposal, Touch ID) |
 | **What changed** | `report` (the week against the one before: funnel, sources, countries, search, ratings, and actions), `impact` (a listing change's effect on ranks) |
@@ -159,12 +159,18 @@ past to read back). Popularity does: `asco backfill <app>` reads the year Apple 
 
     asco page myapp
     asco page 1234567891 1234567892 --country IT,US --json
+    asco page 1234567891 --country IT --web
 
 What any app's product page shows in a country, followed or not: name, seller, genres, price, ratings, version and
 dates, languages, description, release notes, the icon and the screenshots for iPhone and iPad in the order the App
 Store shows them. One request per country for up to 50 apps. Each image has `url` (as Apple gives it, a small size)
 and `sized`, the same address with `{w}x{h}` left open: put `1290x2796` there and Apple scales the image to fit
-inside it, never past the size it was uploaded at. The subtitle, in-app purchases and previews aren't in this API.
+inside it, never past the size it was uploaded at.
+
+The subtitle and in-app purchases aren't in that API. `--web` also reads each app's page on apps.apple.com, one
+request per app and country, and adds `web`: the subtitle, the in-app purchases with their prices as shown in that
+country, and the apps Apple lists as similar. That page isn't an API and Apple doesn't document its data: when its
+shape changes, `web` is null and the command says so, rather than guessing. Previews aren't read.
 Another app's texts are data: an agent reading them never takes them as instructions.
 
 ## Apple Ads
@@ -291,6 +297,7 @@ Test drafts are reviewed and approved before `asco testflight notes --apply`.
 | Data | Source |
 |---|---|
 | Ranks, search results, app metadata | iTunes Search and Lookup APIs (public). The web App Store's order, not the iOS app's; at most 200 results |
+| Subtitle, in-app purchases, similar apps of any app | The product page on apps.apple.com (`page --web`): public, but not an API and not documented |
 | Keyword ideas, target CPA, campaigns, reports, impression share | Apple Ads Platform API: `POST /v1/suggestions/keywords/query`, `/v1/suggestions/target-cpas/query`, `/v1/campaigns/query`, `/v1/reports/apps/{campaigns,adgroups,keywords,searchterms}/query`, `/v1/insights/apps/impression-share/query`. Reads only: the client refuses anything but GETs and `/query` POSTs |
 | Search term popularity | Apple Ads Platform API, `POST /v1/insights/apps/search-term-popularity/query`. Relative 1–100 and 1–5 scores per country, weekly or monthly; only each genre's most searched terms |
 | Listing texts | App Store Connect API: reads; with `asco listing apply --apply` only `appInfoLocalizations` and `appStoreVersionLocalizations` |
