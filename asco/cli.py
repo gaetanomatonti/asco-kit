@@ -153,6 +153,29 @@ def cmd_app(args):
                               "currentVersionReleaseDate"])
 
 
+# How many apps one Lookup asks for.
+LOOKUP_BATCH = 50
+
+
+def cmd_page(args):
+    """Any app's public product page per country: one Lookup per country and 50 apps."""
+    named = [config.app(word) for word in args.apps]
+    ids = list(dict.fromkeys(app.id for app in named))
+    countries = split_list(args.country, upper=True) or (len(named) == 1 and named[0].countries) or ["US"]
+    store, rows, missing = appstore.Store(), [], []
+    for country in countries:
+        found = {}
+        for start in range(0, len(ids), LOOKUP_BATCH):
+            for result in store.lookup(ids[start:start + LOOKUP_BATCH], country):
+                found[result.get("trackId")] = result
+        rows += [{"country": country, **appstore.page(found[app_id])} for app_id in ids if app_id in found]
+        missing += [f"{app_id} in {country}" for app_id in ids if app_id not in found]
+    if missing:
+        print(f"Not on the App Store: {', '.join(missing)}", file=sys.stderr)
+    flat = [{**row, "iphone": len(row["screenshots"]["iphone"]), "ipad": len(row["screenshots"]["ipad"])} for row in rows]
+    output(args, rows, flat, ["country", "id", "name", "genre", "ratings", "average", "version", "iphone", "ipad"])
+
+
 def cmd_search(args):
     rows = []
     for country in countries_for(args):
@@ -1872,6 +1895,13 @@ def parser():
     sub.add_argument("--force", action="store_true", help="add: replace an app already there")
     sub.add_argument("--unreleased", action="store_true",
                      help="add: an app not on the App Store yet (App Store Connect's ID, under App Information)")
+
+    sub = command("page", cmd_page,
+                  "Any app's public product page per country: texts, icon and screenshots per device in their "
+                  "order (iTunes Lookup; no subtitle, in-app purchases or previews)")
+    sub.add_argument("apps", nargs="+", metavar="app", help="names from apps.toml or App Store IDs")
+    sub.add_argument("--country", help="comma-separated, e.g. IT,US (default: the app's when one followed app "
+                                       "is named, else US)")
 
     sub = command("keywords", cmd_keywords,
                   "The terms followed for an app: add, remove or list them; suggest scores candidates for one country")

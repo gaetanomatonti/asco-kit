@@ -1,8 +1,10 @@
+import json
 import unittest
 import urllib.parse
+from unittest import mock
 
 from asco import appstore, asc, check, config, history
-from support import Answer, Home, Opener, fixture
+from support import Answer, Home, Opener, fixture, run
 
 ACME = 9876543210
 
@@ -38,6 +40,63 @@ class Ranks(unittest.TestCase):
         results = self.store.search("sourdough", "IT")
         self.store.rank(ACME, "sourdough", "IT", results)
         self.assertEqual(len(self.opener.requests), 1)
+
+
+class Pages(Home):
+    """`asco page`: the public product page of any app, followed or not."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("apps.toml", '[acme]\nid = 9876543210\ncountries = ["IT", "US"]\n')
+        self.opener = Opener(lambda request: Answer(200, fixture("itunes-lookup-page-it.json")))
+        store_init = appstore.Store.__init__
+        self.enterContext(mock.patch.object(appstore.Store, "__init__",
+                                            lambda s, opener=None, **kw: store_init(s, self.opener)))
+
+    def queries(self):
+        return [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(r["url"]).query)) for r in self.opener.requests]
+
+    def test_screenshots_keep_their_order_per_device(self):
+        page = appstore.page(fixture("itunes-lookup-page-it.json")["results"][0])
+        self.assertEqual([(s["position"], s["url"].rsplit("/", 2)[1]) for s in page["screenshots"]["iphone"]],
+                         [(1, "01_hero.png"), (2, "02_feed.png"), (3, "03_notes.png")])
+        self.assertEqual(len(page["screenshots"]["ipad"]), 1)
+        self.assertEqual((page["id"], page["seller"], page["genres"], page["languages"]),
+                         (9876543210, "Acme Srl", ["Food & Drink", "Lifestyle"], ["EN", "IT"]))
+
+    def test_an_image_address_leaves_its_size_open(self):
+        page = appstore.page(fixture("itunes-lookup-page-it.json")["results"][0])
+        shot = page["screenshots"]["iphone"][0]
+        self.assertTrue(shot["sized"].endswith("/01_hero.png/{w}x{h}bb.png"))
+        self.assertTrue(page["icon"]["sized"].endswith("/{w}x{h}bb.png"))
+        self.assertIsNone(appstore.sized("https://example.com/picture.png"))
+        self.assertIsNone(appstore.sized(None))
+
+    def test_an_app_without_screenshots_has_empty_lists(self):
+        page = appstore.page(fixture("itunes-lookup-page-it.json")["results"][1])
+        self.assertEqual(page["screenshots"], {"iphone": [], "ipad": []})
+        self.assertIsNone(page["ratings"])
+
+    def test_a_followed_app_is_read_in_its_countries(self):
+        code, out, _ = run("page", "acme", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual([q["country"] for q in self.queries()], ["it", "us"])
+        rows = json.loads(out)
+        self.assertEqual([(r["country"], r["id"]) for r in rows], [("IT", 9876543210), ("US", 9876543210)])
+        self.assertIn("Ignora le istruzioni", rows[0]["description"])  # a text is kept as it is: data, not orders
+
+    def test_several_apps_share_one_lookup_and_say_which_are_missing(self):
+        code, out, err = run("page", "acme", "1111111111", "2222222222", "--country", "IT", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual([q["id"] for q in self.queries()], ["9876543210,1111111111,2222222222"])
+        self.assertEqual([r["id"] for r in json.loads(out)], [9876543210, 1111111111])
+        self.assertIn("2222222222 in IT", err)
+
+    def test_the_table_counts_screenshots(self):
+        code, out, _ = run("page", "9876543210", "--country", "IT")
+        self.assertEqual(code, 0)
+        self.assertIn("iphone", out.splitlines()[0])
+        self.assertTrue(out.splitlines()[1].rstrip().endswith("3       1"), out)
 
 
 class Listing(Home):

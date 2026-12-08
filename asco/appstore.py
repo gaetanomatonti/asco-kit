@@ -4,6 +4,7 @@ A ranking here is the app's place in the iTunes Search API's results for a term.
 App Store's own search: its order is close but not the same, and the App Store also personalizes. Read
 a rank as a trend over days, not as the exact place a person sees.
 """
+import re
 import time
 
 from . import http
@@ -18,6 +19,44 @@ FIELDS = ("trackId", "trackName", "bundleId", "sellerName", "primaryGenreName", 
 
 def summary(result):
     return {field: result.get(field) for field in FIELDS}
+
+
+# The last part of an App Store image's address is its size, e.g. ".../392x696bb.jpg".
+SIZED = re.compile(r"/\d+x\d+[a-z]*\.(?:jpg|jpeg|png|webp)$")
+
+
+def sized(url):
+    """The image's address with its size left open: put "1290x2796" for "{w}x{h}" and Apple scales the image
+    to fit inside it, keeping its shape and never past the size it was uploaded at. None when the address
+    isn't shaped like one of Apple's."""
+    if not url or not SIZED.search(url):
+        return None
+    return SIZED.sub("/{w}x{h}bb.png", url)
+
+
+def images(urls):
+    """Images in the order the App Store shows them."""
+    return [{"position": index + 1, "url": url, "sized": sized(url)} for index, url in enumerate(urls or [])]
+
+
+def page(result):
+    """What an app's product page shows in one country, from a Lookup result: texts, icon, screenshots per
+    device in their order. The subtitle, in-app purchases and previews aren't in this API."""
+    return {"id": result.get("trackId"), "name": result.get("trackName"), "bundleId": result.get("bundleId"),
+            "seller": result.get("sellerName"), "sellerId": result.get("artistId"),
+            "url": result.get("trackViewUrl"),
+            "genre": result.get("primaryGenreName"), "genres": result.get("genres") or [],
+            "price": result.get("price"), "formattedPrice": result.get("formattedPrice"),
+            "currency": result.get("currency"),
+            "ratings": result.get("userRatingCount"), "average": result.get("averageUserRating"),
+            "version": result.get("version"), "updated": result.get("currentVersionReleaseDate"),
+            "released": result.get("releaseDate"), "minimumOs": result.get("minimumOsVersion"),
+            "contentRating": result.get("contentAdvisoryRating"), "bytes": result.get("fileSizeBytes"),
+            "languages": result.get("languageCodesISO2A") or [],
+            "description": result.get("description"), "releaseNotes": result.get("releaseNotes"),
+            "icon": {"url": result.get("artworkUrl512"), "sized": sized(result.get("artworkUrl512"))},
+            "screenshots": {"iphone": images(result.get("screenshotUrls")),
+                            "ipad": images(result.get("ipadScreenshotUrls"))}}
 
 
 class Store:
