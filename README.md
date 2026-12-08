@@ -15,6 +15,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Competitors** | `competitors`: names, ratings and versions side by side; their ranks, listings and reviews are tracked too; `gap` (the app's terms where a competitor is in the first 10 and the app isn't) |
 | **Product pages** | `page`: any app's public page per country, with description, icon and screenshots per device in their order; `--web` adds subtitle, in-app purchases and similar apps |
 | **Apple Ads** | `ads keywords` (Apple's keyword ideas with popularity, organic place and price: suggested bids, target CPA), `ads cpa`, `ads campaigns`, `ads report` (per ad group, keyword or search term), `ads share` (impression share), `ads overlap` (paid against organic search, and what it means for the listing). Read only |
+| **Changing campaigns** | `ads pause\|enable\|bid\|budget\|add\|negative` on one campaign: a dry run that shows before and after; `--apply` sends it after Touch ID. No campaign is created or deleted |
 | **The listing** | `listing` (live or being prepared, per locale), `listing read\|check\|apply` (write an approved proposal, Touch ID) |
 | **What changed** | `report` (the week against the one before: funnel, sources, countries, search, ratings, and actions), `impact` (a listing change's effect on ranks) |
 | **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |

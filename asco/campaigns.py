@@ -1,4 +1,4 @@
-"""`asco ads`: what Apple Ads knows about an app's paid search, read only (asco/ads.py refuses any write).
+"""`asco ads`: what Apple Ads knows about an app's paid search, read only (asco/manage.py has the few changes asco can make).
 
 https://developer.apple.com/documentation/apple-ads-platform-api
 

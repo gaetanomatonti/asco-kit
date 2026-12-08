@@ -27,6 +27,12 @@ def signer(*arguments, data=None, env=None):
     return done.stdout.decode().strip()
 
 
+def confirm(reason):
+    """Asks the person at this Mac to confirm with Touch ID or the login password; raises when they don't.
+    `reason` completes the system's sentence "asco-signer is trying to …"."""
+    signer("confirm", reason)
+
+
 def reference(settings):
     """("se" | "keychain" | "file", name or path) for an account's settings."""
     if settings.get("key"):

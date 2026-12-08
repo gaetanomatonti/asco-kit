@@ -20,6 +20,7 @@
 //     asco-signer kc-exportable <name>         "no" when the keychain refuses to export it (a check, prints no key)
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 struct Failure: Error, CustomStringConvertible {
@@ -186,6 +187,26 @@ func keychainDelete(_ name: String) throws {
     guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure("delete: \(message(status))") }
 }
 
+// MARK: Confirmation
+
+/// Asks the person at this Mac to confirm with Touch ID (or the login password): for writes made with a key
+/// that doesn't ask by itself. `reason` completes the system's sentence "asco-signer is trying to …".
+func confirm(_ reason: String) throws {
+    let context = LAContext()
+    var failure: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &failure) else {
+        throw Failure("confirm: this Mac can't ask (\(failure?.localizedDescription ?? "no authentication"))")
+    }
+    let done = DispatchSemaphore(value: 0)
+    var problem: Error?
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, error in
+        if !ok { problem = error ?? Failure("not confirmed") }
+        done.signal()
+    }
+    done.wait()
+    if let problem { throw Failure("confirm: \(problem.localizedDescription)") }
+}
+
 // MARK: Main
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -204,6 +225,7 @@ do {
     case "kc-delete": try keychainDelete(name)
     case "kc-has": _ = try keychainKey(name)
     case "kc-exportable": print(try keychainExportable(name))
+    case "confirm": try confirm(name)
     default: throw Failure("unknown command \(command)")
     }
 } catch {

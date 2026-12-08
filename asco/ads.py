@@ -6,15 +6,16 @@ https://developer.apple.com/documentation/apple-ads-platform-api
 - Sign-in: a client secret (ES256 JWT signed with the account's key, see asco/keys.py) buys an access
   token from appleid.apple.com, valid an hour. The token stays in memory: each run signs in once.
 - Every request names the ad account in X-AP-Context.
-- Reads only: GETs and POSTs to /query endpoints. Anything else is refused here, since an API key that
-  can read can also change campaigns and budgets.
+- Reads only, unless told otherwise: GETs and POSTs to /query endpoints. Anything else is refused here, since
+  an API key that can read can also change campaigns and budgets, except the (method, path) pairs a caller
+  lists in `allow` (asco/manage.py's, after the person confirmed). Writes are sent once, never retried.
 - Paced by the RateLimit-* headers; a 429 waits for Retry-After, doubling up to 16 s.
 """
 import datetime as dt
 import json
 import time
 
-from . import http, keys
+from . import asc, http, keys
 
 API = "https://api.ads.apple.com/v1/"
 TOKEN = "https://appleid.apple.com/auth/oauth2/token"
@@ -56,8 +57,8 @@ def last_month(today=None):
 
 
 class Ads:
-    def __init__(self, account, opener=None, sleep=time.sleep, clock=time.time):
-        self.account = account
+    def __init__(self, account, opener=None, sleep=time.sleep, clock=time.time, allow=()):
+        self.account, self.allow = account, allow
         self.opener = opener or http.default_opener()
         self.sleep, self.clock = sleep, clock
         self.token = None
@@ -80,10 +81,11 @@ class Ads:
     # Requests
 
     def request(self, method, path, body=None):
-        if not (method == "GET" or (method == "POST" and path.rstrip("/").endswith("/query"))):
+        reads = method == "GET" or (method == "POST" and path.rstrip("/").endswith("/query"))
+        if not reads and not asc.allowed(self.allow, method, path.strip("/")):
             raise WriteRefused(f"{method} {path}: asco-kit only reads from Apple Ads")
         wait, refreshed = 2, False
-        for _ in range(6):
+        for _ in range(6 if reads else 1):
             response = http.call(self.opener, method, API + path.lstrip("/"), json_body=body, headers={
                 "Authorization": f"Bearer {self.access_token()}",
                 "X-AP-Context": f"adAccountId={self.account['account_id']}"})
@@ -94,12 +96,13 @@ class Ads:
                 self.sleep(float(response.header("Retry-After") or response.header("RateLimit-Reset") or wait))
                 wait = min(wait * 2, 16)
                 continue
-            if response.status != 200:
+            if response.status not in ((200,) if reads else (200, 201)):
                 raise RuntimeError(f"{method} {path}: {response.status} {describe(response.body)}")
             if response.header("RateLimit-Remaining") == "0":
                 self.sleep(float(response.header("RateLimit-Reset") or 1))
             return response.body
-        raise RuntimeError(f"{method} {path}: still rate limited after several waits")
+        raise RuntimeError(f"{method} {path}: " + ("still rate limited after several waits" if reads else
+                                                   "not sent (rate limited or signed out); nothing was changed"))
 
     def query(self, path, body, page_size=None):
         """Every row of a /query endpoint, page after page. Reports keep theirs in result.rows, resources and
@@ -147,4 +150,6 @@ def describe(body):
         if errors:
             return "; ".join(f"{e.get('messageCode', '')} {e.get('message', '')} {e.get('field', '')}".strip() for e in errors)
         return error.get("message") or json.dumps(error)
+    if isinstance(body, dict) and isinstance(body.get("details"), list):  # {code, details: [{code, message}]}
+        return f"{body.get('code', '')} " + "; ".join(str(d.get("message") or d.get("code")) for d in body["details"])
     return json.dumps(body)[:300]
