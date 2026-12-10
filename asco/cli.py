@@ -10,8 +10,8 @@ import os
 import sys
 import time
 
-from . import (ads, analytics, apps, appstore, asc, assets, campaigns, check, config, crashes, hints, history, impact, keys, listing, manage,
-               locales, packs, report, reviews, sales, schedule, suggest, testflight, webpage)
+from . import (ads, analytics, apps, appstore, asc, assets, campaigns, check, config, crashes, events, hints, history, impact, keys,
+               listing, manage, locales, packs, report, reviews, sales, schedule, suggest, testflight, webpage)
 
 
 def split_list(text, upper=False):
@@ -1372,6 +1372,27 @@ def read_proposal(path):
         return json.load(file)
 
 
+def write_or_print(text, out=None):
+    """A proposal to the file `out`, or to stdout."""
+    if out:
+        with open(os.path.expanduser(out), "w") as file:
+            file.write(text + "\n")
+        print(f"Written to {out}")
+    else:
+        print(text)
+    return 0
+
+
+def report_check(problems, warnings):
+    """A check's warnings and problems; exit 1 on problems."""
+    for warning in warnings:
+        print(f"warning: {warning}")
+    for problem in problems:
+        print(f"problem: {problem}")
+    print("passes" if not problems else f"{len(problems)} problems")
+    return 1 if problems else 0
+
+
 def cmd_listing_edit(args):
     """asco listing read|check|apply: the version being prepared (asco/listing.py)."""
     action, rest = args.words[0], args.words[1:]
@@ -1380,24 +1401,12 @@ def cmd_listing_edit(args):
                            "apply <app> <proposal> [--apply]")
     app = config.app(rest[0])
     if action == "read":
-        text = json.dumps(listing.read(listing_client(app), app.id), indent=2, ensure_ascii=False)
-        if args.out:
-            with open(os.path.expanduser(args.out), "w") as file:
-                file.write(text + "\n")
-            print(f"Written to {args.out}")
-        else:
-            print(text)
-        return 0
+        return write_or_print(json.dumps(listing.read(listing_client(app), app.id), indent=2, ensure_ascii=False),
+                              args.out)
     proposal = read_proposal(rest[1])
     if action == "check":
         current = None if args.offline else listing.read(listing_client(app), app.id)
-        problems, warnings = listing.check(proposal, current)
-        for warning in warnings:
-            print(f"warning: {warning}")
-        for problem in problems:
-            print(f"problem: {problem}")
-        print("passes" if not problems else f"{len(problems)} problems")
-        return 1 if problems else 0
+        return report_check(*listing.check(proposal, current))
     # A dry run reads with the read key; only --apply signs with the key that writes, which asks first.
     listing.apply(listing_client(app, allow=asc.LISTING if args.apply else ()), app.id, proposal, args.apply)
     return 0
@@ -1504,7 +1513,10 @@ def cmd_assets(args):
     if args.action == "list":
         return output(args, library_assets, library_assets, ["id", "kind", "name", "file", "category", "state", "size",
                                                              "created"])
-    where = assets.surface(reader, app.id, args.page, live=args.action == "placements")
+    if args.page and args.event:
+        raise RuntimeError("--page or --event, not both")
+    where = assets.event_surface(reader, app.id, args.event, live=args.action == "placements") if args.event else \
+        assets.surface(reader, app.id, args.page, live=args.action == "placements")
     if args.action == "placements":
         found = assets.placements(reader, where, split_list(args.locale))
         if not args.json:
@@ -1526,7 +1538,95 @@ def cmd_assets(args):
     for line in lines:
         print(f"  {line}")
     if args.apply:
-        print(f"Done. It goes to App Review with {where['label']}, submitted in App Store Connect.")
+        print(f"Done. It goes to App Review with {where['label']}, {where['review']}.")
+
+
+def event_rows(found):
+    rows = []
+    for event in found:
+        start, end = events.span(event)
+        rows.append({**event, "starts": (start or "")[:16].replace("T", " "), "ends": (end or "")[:16].replace("T", " "),
+                     "locales": ",".join(event["locales"]) or "-", "badge": event["badge"] or "-"})
+    return rows
+
+
+def print_event(event, shown, problems):
+    print(f"{event['referenceName']} ({event['id']}): {event['state']}\n"
+          f"  {event['badge'] or 'no badge'}, {event['purpose'] or 'no purpose'}, priority {event['priority'] or '-'}, "
+          f"primary locale {event['primaryLocale'] or '-'}\n"
+          f"  deep link {event['deepLink'] or '-'}" + (f", {event['purchaseRequirement']}" if event["purchaseRequirement"] else ""))
+    for schedule in event["territorySchedules"]:
+        print(f"  {', '.join(schedule.get('territories') or [])}: shown from {schedule.get('publishStart')}, "
+              f"{schedule.get('eventStart')} → {schedule.get('eventEnd')}")
+    if not event["territorySchedules"]:
+        print("  no schedule yet")
+    for locale, text in event["locales"].items():
+        slots = shown.get(locale) or {}
+        print(f"\n{locale}:")
+        for field in events.TEXT_FIELDS:
+            value = text.get(field)
+            print(f"  {field}: " + (f"{value}  [{len(value)}/{events.LIMITS[field]}]" if value else "(empty)"))
+        for slot in ("card", "details"):
+            item = slots.get(slot)
+            print(f"  {slot}: " + (f"{item['kind']} {item['name'] or '-'} ({item['source']}, {item['state'] or '-'})"
+                                   if item else "(none)"))
+    if problems:
+        print("\nBefore App Review:\n  " + "\n  ".join(problems))
+
+
+def cmd_events(args):
+    """In-app events (asco/events.py): list, show, read and check read with the read key; apply and submit
+    are dry runs, and write with the App Manager key (Touch ID) only with --apply."""
+    app = config.app(args.app)
+    usage = {"show": "show <app> <event>", "read": "read <app> <event> [--out FILE]",
+             "check": "check <app> <proposal.json> [--offline]", "apply": "apply <app> <proposal.json> [--apply]",
+             "submit": "submit <app> <event> [--apply]"}
+    if args.action != "list" and len(args.words) != 1:
+        raise RuntimeError(f"usage: asco events {usage[args.action]}")
+    proposal = read_proposal(args.words[0]) if args.action in ("check", "apply") else None
+    if args.action == "check" and args.offline:
+        return report_check(*events.check(proposal))
+    reader = listing_client(app)
+    if proposal is not None and not isinstance(proposal, dict):
+        raise RuntimeError(f"{args.words[0]}: a proposal is a JSON object (asco/events.py)")
+    found = events.events(reader, app.id)
+    if args.action == "list":
+        return output(args, found, event_rows(found), ["referenceName", "state", "badge", "priority", "starts", "ends",
+                                                       "locales", "id"])
+    current = events.find(found, proposal["id"] if proposal else args.words[0]) \
+        if proposal is None or proposal.get("id") else None
+    if args.action == "show":
+        shown = events.media(reader, current)
+        problems = events.ready(current, shown)
+        if args.json:
+            return output(args, {**current, "media": shown, "before_review": problems})
+        return print_event(current, shown, problems)
+    if args.action == "read":
+        return write_or_print(json.dumps(events.read(current), indent=2, ensure_ascii=False), args.out)
+    if args.action == "check":
+        return report_check(*events.check(proposal, current))
+    if args.action == "apply":
+        found, event_id = events.apply(listing_client(app, allow=asc.APP_EVENTS) if args.apply else None, app.id,
+                                       proposal, current, found)
+        if event_id:
+            print(f"Written: {event_id}. Next: its card and details page (`asco assets place {args.app} … --event "
+                  f"{event_id}`), a look at App Store Connect's preview, then `asco events submit`.")
+        return 0
+    # submit
+    plan = events.submit_plan(reader, app.id, current, found)
+    print(f"Submit in-app event {current['referenceName']!r} ({current['state']}) of {app.name} to App Review"
+          + ("" if args.apply else ", dry run: nothing changes without --apply"))
+    print("  in the submission App Store Connect is preparing" if plan["submission"] else "  in a new review submission")
+    for warning in plan["warnings"]:
+        print(f"warning: {warning}")
+    for problem in plan["problems"]:
+        print(f"  problem: {problem}")
+    if plan["problems"]:
+        raise RuntimeError("not ready for App Review")
+    if args.apply:
+        submission = events.submit(listing_client(app, allow=asc.EVENT_REVIEW), app.id, current, plan)
+        print(f"Submitted ({submission}). App Review usually answers within a day; `asco events list` shows its state.")
+    return 0
 
 
 # Apple Ads (asco/campaigns.py): keyword ideas and what they cost, campaigns and their reports; asco/manage.py changes them.
@@ -2197,11 +2297,26 @@ def parser():
     sub.add_argument("--wait", type=int, default=180, help="upload: seconds to wait for processing (default 180)")
     sub.add_argument("--page", help="placements, place, order: a custom product page (its name) instead of the "
                                     "version being prepared")
+    sub.add_argument("--event", help="placements, place: an in-app event (its reference name or id) instead of the "
+                                     "version being prepared: --type EVENT_CARD_ASSET or EVENT_DETAILS_PAGE_ASSET")
     sub.add_argument("--locale", help="placements, place: locales, comma-separated (default: all); order: one")
     sub.add_argument("--type", help="place: the placement type, e.g. APP_SCREENSHOT, APP_PREVIEW, PRODUCT_PAGE_HEADER_ASSET")
     sub.add_argument("--group", help="place: the placement group, e.g. IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE (asco assets groups)")
     sub.add_argument("--replace", metavar="PLACEMENT", help="place: put the one asset in this placement's position")
     sub.add_argument("--apply", action="store_true", help="upload, place, order: write App Store Connect (Touch ID)")
+
+    sub = command("events", cmd_events,
+                  "In-app events: list <app>, show <app> <event>, read <app> <event> (a proposal to edit), check <app> "
+                  "<proposal>; apply "
+                  "<app> <proposal> (creates or changes one) and submit <app> <event> (to App Review) are dry runs, "
+                  "--apply writes with the App Manager key")
+    sub.add_argument("action", choices=("list", "show", "read", "check", "apply", "submit"))
+    sub.add_argument("app")
+    sub.add_argument("words", nargs="*", metavar="event | proposal",
+                     help="an event's reference name or id, or a proposal's JSON file (format in asco/events.py)")
+    sub.add_argument("--out", help="read: write the proposal to this file")
+    sub.add_argument("--offline", action="store_true", help="check: without App Store Connect")
+    sub.add_argument("--apply", action="store_true", help="apply, submit: write App Store Connect (Touch ID)")
 
     sub = command("packs", cmd_packs,
                   "Apple-hosted asset packs: list <app> (versions and where they're released); upload <app> <archive.aar> "

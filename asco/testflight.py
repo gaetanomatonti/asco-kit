@@ -12,7 +12,7 @@
 Writes go through the App Manager key (Touch ID), with a client allowed only those requests (asc.BETA_NOTES,
 asc.BETA_GROUPS): it can't touch the listing, a version, testers or a submission to the App Store.
 """
-from .asc import errors
+from .asc import errors, linked
 
 MAX_NOTES = 4000  # App Store Connect's limit on What to Test
 
@@ -27,14 +27,6 @@ FIELDS = {
     "include": "preReleaseVersion,buildBetaDetail,betaAppReviewSubmission,betaBuildLocalizations,betaGroups",
     "limit[betaBuildLocalizations]": 50, "limit[betaGroups]": 50,
 }
-
-
-def linked(item, name):
-    """The ids an item's relationship `name` points to (one or many)."""
-    data = ((item.get("relationships") or {}).get(name) or {}).get("data")
-    if data is None:
-        return []
-    return [d["id"] for d in (data if isinstance(data, list) else [data])]
 
 
 def builds(client, app_id, limit=10):

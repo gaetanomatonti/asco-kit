@@ -21,6 +21,7 @@ for iOS: a macOS-only app isn't covered.) A Claude Code skill (`skill/asco`) tea
 | **Reviews** | `reviews` (ratings per country, the app's and competitors' reviews), `reply` (answer one, Touch ID) |
 | **Sales and analytics** | `sales` (pre-orders and downloads), `analytics` (impressions, page views, Get taps, downloads by source, referrer and campaign), `reports` (switch Analytics reports on) |
 | **Store assets** | `assets list\|groups\|placements`, `assets upload\|place\|order` (the App Asset Library: screenshots, previews and creative assets on the version being prepared or a custom product page), Touch ID |
+| **In-app events** | `events list\|show\|read\|check`, `events apply` (create a draft or change one, from a JSON proposal) and `events submit` (to App Review, the event alone), Touch ID |
 | **Asset packs** | `packs list\|upload`: Apple-hosted Background Assets, a new version of a pack from its `.aar`, Touch ID |
 | **TestFlight** | `testflight builds\|show\|groups`, `testflight notes` (What to Test) and `send` (to groups, Beta App Review), Touch ID |
 | **Crashes** | `crashes`: TestFlight feedback crashes with their logs, hangs and slow launches, App Store crashes from Xcode's Organizer, and App Store crash counts per version, grouped by signature |
@@ -31,9 +32,10 @@ macOS, Python 3.11+ (standard library only), Xcode's Swift for the signer. It re
 approves, always with `--apply` and a key that asks for Touch ID on every use: a listing's texts per locale
 (`asco listing apply`), an answer to a review (`asco reply`), a TestFlight build's What to Test and its groups of
 testers (`asco testflight notes|send`), a new version of an asset pack (`asco packs upload`), screenshots and previews in the Asset Library and where they're placed (`asco assets
-upload|place|order`). On Apple Ads it changes only existing campaigns (`asco ads pause|enable|bid|budget|add|negative`),
+upload|place|order`), an in-app event and its submission to App Review (`asco events apply|submit`). On Apple Ads it changes only existing campaigns (`asco ads pause|enable|bid|budget|add|negative`),
 after a prompt to confirm with Touch ID or the login password: that key signs without asking, so the prompt guards
-the command, not the key. It never creates or deletes a campaign, and never changes a price or an App Store submission.
+the command, not the key. It never creates or deletes a campaign, and never changes a price or submits a version: the only submission it sends
+is an in-app event's, alone.
 
 ## Install
 
@@ -243,6 +245,30 @@ sets What to Test in one or more locales (one text per language), `send` adds th
 they would do; `--apply` does it with the App Manager key, through a client that can send only those requests.
 An internal group with access to every build already gets it. The first time a build goes to an external group,
 `send` submits it for Beta App Review, which wants What to Test first: external testers get it once Apple approves.
+
+## In-app events
+
+    asco events list myapp
+    asco events show myapp "Winter challenge"
+    asco events read myapp "Winter challenge" --out winter.json
+    asco events check myapp winter.json
+    asco events apply myapp winter.json [--apply]
+    asco assets place myapp <asset id> --event "Winter challenge" --type EVENT_CARD_ASSET --group <group> --apply
+    asco events submit myapp "Winter challenge" [--apply]
+
+An event is a proposal in JSON (format in `asco/events.py`): reference name, badge, purpose, priority, deep link,
+schedules per territory, and name, short and long description per locale. `read` writes an event as one; a proposal
+without an `id` creates a new event as a draft. `check` and `apply` refuse what App Store Connect would: texts over
+30, 50 and 120 characters, an event longer than 31 days or shown more than 14 days before it starts, one already
+over, one in review. The card and details page are Asset Library placements on the event (`asco assets … --event`),
+or the ones uploaded in App Store Connect. How they look is App Store Connect's own preview, on the event's page there:
+asco-kit doesn't draw one.
+
+`submit` checks what App Review needs (badge, schedule, the three texts, card and details media in the primary
+locale, none of them failed or still processing), then with `--apply` puts the event alone in a review submission
+and sends it, or sends again the one App Review returned. When App Store Connect has an open submission with anything
+else in it (a version, a custom product page, another event), it stops: sending it would submit those too. It never
+deletes or archives an event, and a new event can't take the reference name of one the app has.
 
 ## Asset packs
 

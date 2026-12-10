@@ -10,8 +10,9 @@ it (developer.apple.com/documentation/appstoreconnectapi).
 - **Placements** (`place()`, `order()`): one asset on one localization of a surface, with a placement type
   (APP_SCREENSHOT, APP_PREVIEW, PRODUCT_PAGE_HEADER_ASSET, …) and a group (a device family, from the reference data).
   A placement can't change: replacing an asset deletes its placement, creates one for the new asset and puts it back
-  in the old one's position. Surfaces here: the App Store version being prepared, or a custom product page's version
-  being prepared, which goes to App Review without a new version or build.
+  in the old one's position. Surfaces here: the App Store version being prepared, a custom product page's version
+  being prepared, which goes to App Review without a new version or build, or an in-app event (its card and details
+  page, EVENT_CARD_ASSET and EVENT_DETAILS_PAGE_ASSET), which goes to App Review with the event (`asco events submit`).
 
 Placements go through App Review with their surface, submitted in App Store Connect: nothing here submits.
 Writes go through the App Manager key (Touch ID), with a client allowed only those requests (asc.ASSETS).
@@ -20,7 +21,7 @@ import os
 import struct
 import urllib.parse
 
-from . import http
+from . import events, http
 from .asc import EDITABLE, LIVE, errors, localizations, pages, state_of
 
 IMAGES = (".png", ".jpg", ".jpeg")
@@ -196,10 +197,26 @@ def upload(client, library_id, path, category, name=None, wait=180):
     return found
 
 
+def event_surface(client, app_id, event, live=False):
+    """An in-app event's localizations, by the event's id or reference name. With `live`, to read: also an event App
+    Store Connect takes no changes for (in review, past, archived)."""
+    found = events.find(events.events(client, app_id), event)
+    if not live and found["state"] in events.LOCKED:
+        raise RuntimeError(f"in-app event {found['referenceName']!r} is {found['state']}: App Store Connect takes no "
+                           "changes now")
+    if not found["locales"]:
+        raise RuntimeError(f"in-app event {found['referenceName']!r} has no locales yet: give it texts with "
+                           "`asco events apply` first")
+    return {"kind": "appEventLocalizations", "relationship": "appEventLocalization", "feature": "IN_APP_EVENTS",
+            "label": f"in-app event {found['referenceName']!r}", "review": "submitted with `asco events submit`",
+            "locales": {locale: text["id"] for locale, text in found["locales"].items()}}
+
+
 def surface(client, app_id, page=None, live=False):
-    """Where placements go: {kind, relationship, label, locales: {locale: localization id}} for the App Store version
-    being prepared, or with `page` (its name or id) for that custom product page's version being prepared. With
-    `live`, to read: the live one when none is being prepared (label "… (live)")."""
+    """Where placements go: {kind, relationship, label, review, locales: {locale: localization id}} for the App Store
+    version being prepared, or with `page` (its name or id) for that custom product page's version being prepared
+    (`event_surface` for an in-app event). With `live`, to read: the live one when none is being prepared (label
+    "… (live)")."""
     if not page:
         versions = client.get(f"v1/apps/{app_id}/appStoreVersions", {
             "filter[platform]": "IOS", "limit": 200,
@@ -216,6 +233,7 @@ def surface(client, app_id, page=None, live=False):
         return {"kind": "appStoreVersionLocalizations", "relationship": "appStoreVersionLocalization",
                 "feature": "APP_STORE_VERSIONS",
                 "label": f"version {version['attributes']['versionString']}{shown}",
+                "review": "submitted in App Store Connect",
                 "locales": {locale: item["id"] for locale, item in found.items()}}
     product_pages = client.get(f"v1/apps/{app_id}/appCustomProductPages",
                                {"fields[appCustomProductPages]": "name", "limit": 200})["data"]
@@ -238,6 +256,7 @@ def surface(client, app_id, page=None, live=False):
     return {"kind": "appCustomProductPageLocalizations", "relationship": "appCustomProductPageLocalization",
             "feature": "CUSTOM_PRODUCT_PAGES",
             "label": f"custom product page {chosen[0]['attributes'].get('name')!r}{shown}",
+            "review": "submitted in App Store Connect",
             "locales": {locale: item["id"] for locale, item in found.items()}}
 
 

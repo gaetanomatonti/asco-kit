@@ -2,7 +2,7 @@
 
 The client sends only GETs: App Store Connect has no read-only role for keys, so the limit is here. With
 `allow`, also exactly the writes listed (LISTING, REVIEW_RESPONSES, BETA_NOTES, BETA_GROUPS, ANALYTICS_REQUESTS,
-ASSETS, PACKS):
+ASSETS, PACKS, APP_EVENTS, EVENT_REVIEW):
 never versions, prices, users or anything else the key's role could change.
 """
 import time
@@ -54,6 +54,13 @@ ASSETS = (("POST", "v1/appAssetLibraryImages"), ("PATCH", "v1/appAssetLibraryIma
 # submits a version for review. The bytes go to Apple's blob store, outside this client.
 PACKS = (("POST", "v1/backgroundAssets"), ("POST", "v1/backgroundAssetVersions"),
          ("POST", "v1/backgroundAssetUploadFiles"), ("PATCH", "v1/backgroundAssetUploadFiles/{id}"))
+# In-app events (asco/events.py): an event and its texts per locale. Never deletes one.
+APP_EVENTS = (("POST", "v1/appEvents"), ("PATCH", "v1/appEvents/{id}"),
+              ("POST", "v1/appEventLocalizations"), ("PATCH", "v1/appEventLocalizations/{id}"))
+# An in-app event to App Review (events.submit): a review submission, the event in it, and sending it. events.submit
+# refuses a submission that holds anything else (a version, a custom product page).
+EVENT_REVIEW = (("POST", "v1/reviewSubmissions"), ("POST", "v1/reviewSubmissionItems"),
+                ("PATCH", "v1/reviewSubmissions/{id}"))
 
 
 def allowed(allow, method, relative):
@@ -61,6 +68,14 @@ def allowed(allow, method, relative):
     parts = relative.split("/")
     return any(m == method and len(p.split("/")) == len(parts)
                and all(a in ("{id}", b) and b for a, b in zip(p.split("/"), parts)) for m, p in allow)
+
+
+def linked(item, name):
+    """The ids an item's relationship `name` points to (one or many)."""
+    data = ((item.get("relationships") or {}).get(name) or {}).get("data")
+    if data is None:
+        return []
+    return [d["id"] for d in (data if isinstance(data, list) else [data])]
 
 
 def pages(client, path, params=None):

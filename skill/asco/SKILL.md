@@ -1,6 +1,6 @@
 ---
 name: asco
-description: App Store Optimization research and tracking for any app with the `asco` CLI (asco-kit) - where an app ranks for keywords per country, Apple Ads search term popularity, keyword ideas, bids and target CPA, campaign reports and impression share, competitors and keyword gaps, the live and prepared listing texts from App Store Connect, and checks on name, subtitle and keywords, TestFlight builds (drafting What to Test from the commits, setting it, sending a build to groups of testers), and crashes, hangs and slow launches (TestFlight feedback, App Store crashes from Xcode's Organizer, crash counts per version). Use when asked about ASO, Apple Ads campaigns, keywords or bids for an ad, TestFlight builds or What to Test, crashes or hangs, App Store keywords, rankings, search popularity, competitors' listings, or to propose or review an app's name, subtitle or keywords, in any language.
+description: App Store Optimization research and tracking for any app with the `asco` CLI (asco-kit) - where an app ranks for keywords per country, Apple Ads search term popularity, keyword ideas, bids and target CPA, campaign reports and impression share, competitors and keyword gaps, the live and prepared listing texts from App Store Connect, and checks on name, subtitle and keywords, TestFlight builds (drafting What to Test from the commits, setting it, sending a build to groups of testers), and crashes, hangs and slow launches (TestFlight feedback, App Store crashes from Xcode's Organizer, crash counts per version). Use when asked about ASO, Apple Ads campaigns, keywords or bids for an ad, TestFlight builds or What to Test, crashes or hangs, App Store keywords, rankings, search popularity, competitors' listings, or to propose or review an app's name, subtitle or keywords, in any language, or to draft and submit in-app events.
 ---
 
 # ASO with asco-kit
@@ -85,6 +85,9 @@ another is running. Never change an app the person didn't ask about.
 | Change a campaign | `asco ads pause\|enable <app> --campaign … [--adgroup …] [--keyword … [--match exact\|broad]]`, `asco ads bid <app> --campaign … --amount 1.20 [--keyword …\|--adgroup …]`, `asco ads budget <app> --campaign … --amount 5` (daily), `asco ads add <app> --campaign … [--adgroup …] [--match exact] [--amount bid] <terms…>`, `asco ads negative <app> --campaign … [--adgroup …] [--match exact] <terms…>`: each prints what is there now and what would change, and sends nothing. `--apply` sends it after a prompt naming the change (Touch ID or the login password). Never add `--apply` or `--force` yourself: show the dry run, and let the person run it or say so explicitly, with the amount when money changes. Results are `done`, `failed` (nothing changed) or `unknown` (may have been applied: read the state again with `asco ads report`, never resend blind). Name campaigns and ad groups by ID or whole name. Bids above 3.00 and daily budgets above 20.00 need `--force`. No campaign is created or deleted |
 | Where competitors beat the app | `asco gap <app> [--country IT]`: from the history, tracked terms where a competitor is in the first 10 and the app isn't |
 | Answer a review | `asco reviews <app> --unanswered` for the app's reviews without an answer and their ids, then `asco reply <app> asc:<id> "text"` (dry run) and `--apply` (App Manager key, Touch ID; replaces an earlier answer). Only after the person approves the exact text |
+| In-app events | `asco events list <app>`; `asco events show <app> <event> --json` (texts per locale, schedules, card and details media, `before_review`: what App Review still needs); `asco events read <app> <event> --out FILE` (a proposal to edit) |
+| Create or change an event | `asco events check <app> <proposal.json>`, then `asco events apply <app> <proposal.json>` (dry run) and `--apply` (App Manager key, Touch ID). A proposal without `id` creates a draft. Format in `asco/events.py` |
+| Send an event to App Review | `asco events submit <app> <event>` (dry run: what's missing, which submission) and `--apply` (Touch ID). It refuses an open submission with a version, another event or anything else in it |
 | Screenshots and previews in the Asset Library | `asco assets list <app>` (ids, states, sizes); `asco assets placements <app> [--page "<custom product page>"] [--locale it]` (what each locale shows, in order, with placement ids); `asco assets groups <app>` (placement groups, from Apple's reference data) |
 | Upload new store assets | `asco assets upload <app> <files…> [--category screenshots\|creative] [--name …]` checks each file against Apple's specifications (dry run), then `--apply` (App Manager key, Touch ID) uploads and waits for processing. A file matching no specification stops it: resize, don't upload |
 | Apple-hosted asset packs | `asco packs list <app>` (each pack's versions: processing state, and internal TestFlight, external TestFlight and App Store releases); `asco packs upload <app> <archive.aar>` reads the pack ID from the archive's manifest and checks it (dry run), then `--apply` (App Manager key, Touch ID) uploads a new version and waits for processing. Processed versions reach internal testers at once; external testers and the App Store need review, submitted in App Store Connect: nothing here submits |
@@ -151,6 +154,23 @@ Asked to prepare a build for testers:
    dry run first, then `--apply`, which asks Touch ID; after it, `status: "sent"` and `has` on the build. Say when it goes to Beta App Review (external groups, first time for the
    build) and that external testers get it after Apple's approval. Never pick groups yourself, never add or
    remove testers.
+
+## In-app events
+
+Asked to prepare an event:
+1. `asco events list <app> --json` and, to change one, `asco events read <app> <event> --out <file>`.
+2. **Draft the proposal** with the person: reference name (theirs, never shown), badge, purpose, priority, deep link
+   (ask for it: never invent one), schedules (`territories` are three-letter codes, times ISO 8601 with their zone;
+   at most 31 days long, shown at most 14 days before), and per locale name (30), short description (50) and long
+   description (120), written by a native writer of each language. Badge and texts describe what really happens in
+   the app: ask rather than guess.
+3. `asco events check <app> <file>` until it passes, and show the person the texts per locale.
+4. Only after the person approves: `asco events apply <app> <file>` dry run, then `--apply` (Touch ID: say it's
+   coming). Media: `asco assets upload … --category creative`, then `asco assets place … --event <event> --type
+   EVENT_CARD_ASSET|EVENT_DETAILS_PAGE_ASSET`, each dry run first. Then the person checks the look in App Store
+   Connect's preview on the event's page: never draw one yourself.
+5. `asco events submit <app> <event>` dry run; `--apply` only when the person says to send it to App Review. Never
+   add `--apply` yourself.
 
 ## Reading the data honestly
 
