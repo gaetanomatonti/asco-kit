@@ -253,15 +253,25 @@ An internal group with access to every build already gets it. The first time a b
     asco events read myapp "Winter challenge" --out winter.json
     asco events check myapp winter.json
     asco events apply myapp winter.json [--apply]
-    asco assets place myapp <asset id> --event "Winter challenge" --type EVENT_CARD_ASSET --group <group> --apply
+    asco assets upload myapp card.png details.mp4 --category creative [--apply]
+    asco assets groups myapp
+    asco assets place myapp <asset id> --event "Winter challenge" --type EVENT_CARD_ASSET --group <group> [--apply]
+    asco assets place myapp <asset id> --event "Winter challenge" --type EVENT_DETAILS_PAGE_ASSET --group <group> [--apply]
+    asco assets placements myapp --event "Winter challenge"
     asco events submit myapp "Winter challenge" [--apply]
 
 An event is a proposal in JSON (format in `asco/events.py`): reference name, badge, purpose, priority, deep link,
 schedules per territory, and name, short and long description per locale. `read` writes an event as one; a proposal
 without an `id` creates a new event as a draft. `check` and `apply` refuse what App Store Connect would: texts over
 30, 50 and 120 characters, an event longer than 31 days or shown more than 14 days before it starts, one already
-over, one in review. The card and details page are Asset Library placements on the event (`asco assets … --event`),
-or the ones uploaded in App Store Connect. How they look is App Store Connect's own preview, on the event's page there:
+over, one in review.
+
+The card and the details page are images or videos from the Asset Library: upload them as `creative` assets, take
+their ids from `asco assets list`, and place them on the event (`--event`, its reference name or id) per locale
+(`--locale`, default all) with the type EVENT_CARD_ASSET or EVENT_DETAILS_PAGE_ASSET and the group `asco assets
+groups` lists for it. `asco assets placements --event` and `asco events show` say what each locale shows; `show` also
+reads the media uploaded in App Store Connect, which asco-kit doesn't upload itself. An event in review, past or
+archived takes no new placements. How they look is App Store Connect's own preview, on the event's page there:
 asco-kit doesn't draw one.
 
 `submit` checks what App Review needs (badge, schedule, the three texts, card and details media in the primary
@@ -297,14 +307,15 @@ Packs. An app not on the App Store yet is followed with `asco app add <name> <ID
     asco assets order myapp <placement id>… --locale it --apply
 
 App Store Connect's Asset Library (2026) keeps each image or video once, then *places* it on surfaces: a
-localization of the version being prepared, or of a custom product page's version being prepared (`--page`), which
-goes to App Review on its own, without a new version or build. `upload` first checks each file against Apple's
+localization of the version being prepared, of a custom product page's version being prepared (`--page`), which
+goes to App Review on its own, without a new version or build, or of an in-app event (`--event`: its card and details
+page, see [In-app events](#in-app-events)). `upload` first checks each file against Apple's
 specifications (exact pixels, format, size: a file that matches none would fail processing), then reserves it,
 sends the bytes to Apple's blob store and waits until it's processed. A file can't change once uploaded: a new
 picture is a new asset, and `place --replace` puts it where the old one was. `order` puts placements first, in that
 order, within their group. Every write is a dry run without `--apply`; with it, the App Manager key signs a client
 that can send only those requests (never deleting an asset, deleting a placement only to replace it). Placements
-go to App Review with their surface, which is submitted in App Store Connect.
+go to App Review with their surface, which is submitted in App Store Connect (an event's with `asco events submit`).
 
 ## Crashes
 
